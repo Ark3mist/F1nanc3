@@ -8,7 +8,7 @@ import { normalise } from '../public/js/core/vault-data.js';
 import { applyCommitments, dueDate, paymentsLeft } from '../public/js/core/commitments.js';
 import { withBudgetMonth } from '../public/js/core/budget.js';
 import { payAgainstYear, review, topUpFee } from '../public/js/core/review.js';
-import { allCategories, deleteCategory, ensureCategory, parseShortcut, remember, renameCategory } from '../public/js/core/custom.js';
+import { allCategories, bulkCategorise, bulkUndo, deleteCategory, ensureCategory, parseShortcut, remember, renameCategory } from '../public/js/core/custom.js';
 import { potPlan, savingsHistory } from '../public/js/core/savings.js';
 import { analyse, monthSummary, spikes, cutTargets } from '../public/js/core/insights.js';
 
@@ -298,4 +298,19 @@ test('savings pot plan', () => {
   assert.deepEqual(potPlan({ balance: 100000, target: 400000, by: '2027-02' }, '2026-12'), { remaining: 300000, progress: 0.25, months: 3, monthly: 100000, late: false });
   assert.equal(potPlan({ balance: 5, target: 10, by: '2026-11' }, '2026-12').late, true);
   assert.deepEqual([potPlan({ balance: 5, target: 0 }, '2026-12').progress, potPlan({ balance: 20, target: 10, by: '2027-01' }, '2026-12').remaining], [null, 0]);
+});
+
+test('bulk change: by hand, or remembered, and fully undone', () => {
+  const d = normalise({ v: 4, settings: {}, rules: [{ id: 'r', pattern: 'TNG RFID', category: 'Shopping' }], transactions: [
+    { ...tx('2026-01-01', 'TNG-EWALLET KL', -10100), id: 'a' }, { ...tx('2026-01-02', 'TNG-EWALLET KL', -5050), id: 'b' }, { ...tx('2026-01-03', 'SHELL', -5000), id: 'c' }] });
+  const start = structuredClone(d);
+  const hand = bulkCategorise(d, new Set(['a']), 'Groceries');
+  assert.deepEqual(d.transactions.map((t) => [t.category, t.catSource]).slice(0, 2), [['Groceries', 'manual'], ['Transport & Fuel', 'builtin']]);
+  assert.deepEqual([hand.count, hand.others], [1, 0]);
+  bulkUndo(d, hand.undo);
+  assert.deepEqual(d, start);
+  const rule = bulkCategorise(d, new Set(['a']), 'Shopping', 'TNG-EWALLET');
+  assert.deepEqual([rule.others, d.transactions.map((t) => t.category), d.rules.length], [1, ['Shopping', 'Shopping', 'Transport & Fuel'], 2]);
+  bulkUndo(d, rule.undo);
+  assert.deepEqual(d, start);
 });

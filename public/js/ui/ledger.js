@@ -7,7 +7,7 @@ import { detectRecurring, isPenalty } from '../core/recurring.js';
 import { spentOn } from '../core/accounts.js';
 import { normaliseDescription } from '../core/dedupe.js';
 import { categoryOptions, filterOptions, label, matches } from './categories.js';
-import { ensureCategory } from '../core/custom.js';
+import { bulkCategorise, bulkUndo, ensureCategory } from '../core/custom.js';
 import { accountFilters, groupKey, groupName, inAccount, pickAccount, rankKey } from './accounts.js';
 import * as store from '../store.js';
 
@@ -25,7 +25,10 @@ function compare(a, b) {
   return (f.sort === 'high' ? 1 : -1) * (a.cents < 0 ? a.cents - b.cents : b.cents - a.cents) || byDate;
 }
 let f = { ...blank };
-export const setFilter = (x) => { f = { ...blank, ...x }; };
+let selecting = false;
+const picked = new Set();
+let last = null; // the latest bulk change, for undo
+export const setFilter = (x) => { f = { ...blank, ...x }; selecting = false; picked.clear(); last = null; };
 export const ACCOUNTS = { bank: 'Bank', card: 'Card', cash: 'Cash', payslip: 'Payslip' };
 
 export async function ruleDialog({ pattern = '', category = 'Groceries', rule, tx } = {}) {
@@ -74,6 +77,8 @@ export function render({ data, go }) {
   const months = [...new Set(ledger.map(budgetMonth))].sort().reverse();
   let shown = PAGE;
   const body = h('div');
+  const bar = h('div', { class: 'bulk' });
+  let matching = [];
 
   const update = () => {
     const q = normaliseDescription(f.q);
@@ -83,6 +88,7 @@ export function render({ data, go }) {
       && (!q || normaliseDescription(t.description).includes(q) || formatNumber(Math.abs(t.cents)).includes(q)))
       .sort((a, b) => (f.grouped ? rank(a) - rank(b) : 0) || compare(a, b));
     const sum = (g) => rows.filter(g).reduce((a, t) => a + t.cents, 0);
+    matching = rows.filter((t) => !t.payslip);
     const visible = [];
     let group;
     for (const t of rows.slice(0, shown)) {
@@ -90,7 +96,7 @@ export function render({ data, go }) {
       if (f.grouped && k !== group) {
         group = k;
         const mine = rows.filter((x) => groupKey(x) === k);
-        visible.push(h('tr', { class: 'group' }, h('th', { colspan: 6, scope: 'colgroup' }, h('span', null, groupName(data, k)),
+        visible.push(h('tr', { class: 'group' }, h('th', { colspan: 6, scope: 'colgroup' }, selecting && k !== 'payslip' && pickMany(mine, `Select all in ${groupName(data, k)}`), h('span', null, groupName(data, k)),
           h('small', null, `${mine.length} rows • spent ${formatMoney(spentOn(mine, NON_SPEND), cur)}`))));
       }
       visible.push(rowOf(t));
@@ -104,6 +110,53 @@ export function render({ data, go }) {
       rows.length > shown ? h('button', { onclick: () => { shown += PAGE; update(); } }, `Show ${Math.min(PAGE, rows.length - shown)} more`) : '');
   };
 
+  const pickMany = (list, name) => {
+    const n = list.filter((t) => picked.has(t.id)).length;
+    return h('input', { type: 'checkbox', class: 'pick', 'aria-label': name, checked: n > 0 && n === list.length, indeterminate: n > 0 && n < list.length,
+      onchange: (e) => { for (const t of list) if (e.target.checked) picked.add(t.id); else picked.delete(t.id); update(); drawBar(); } });
+  };
+  const toggle = (t) => { if (picked.has(t.id)) picked.delete(t.id); else picked.add(t.id); update(); drawBar(); };
+  const setSelecting = (on) => { selecting = on; picked.clear(); if (on) last = null; update(); drawBar(); };
+
+  const drawBar = () => {
+    if (!selecting) {
+      bar.replaceChildren(h('div', { class: 'row' }, h('button', { onclick: () => setSelecting(true) }, 'Select rows'),
+        last && h('span', { class: 'note good inline', role: 'status' }, last.text, ' ', h('button', { class: 'link', onclick: guard(async () => {
+          await store.update((d) => bulkUndo(d, last.undo));
+          last = null;
+          toast('Change undone.');
+          go('ledger');
+        }) }, 'Undo'))));
+      return;
+    }
+    const chosen = matching.filter((t) => picked.has(t.id));
+    const patterns = new Set(chosen.map((t) => suggestPattern(t.description)));
+    const pattern = patterns.size === 1 ? [...patterns][0] : null;
+    const same = pattern ? data.transactions.filter((t) => normaliseDescription(t.description).includes(normaliseDescription(pattern))) : [];
+    const outside = same.filter((t) => !picked.has(t.id)).length;
+    const fresh = h('input', { 'aria-label': 'Name of the new category', maxlength: 24, placeholder: 'For example, E-wallet', hidden: true });
+    const cat = select([['', 'Choose a category'], ...categoryOptions(), ['+', 'New category…']], '', (v) => { fresh.hidden = v !== '+'; if (v === '+') fresh.focus(); }, { 'aria-label': 'New category for selected rows' });
+    // On by default only when it would touch nothing beyond the selection.
+    const keep = h('input', { type: 'checkbox', checked: same.length > 0 && !outside });
+    const apply = guard(async () => {
+      if (!cat.value || (cat.value === '+' && !fresh.value.trim())) throw new Error('Choose a category first.');
+      const r = await store.update((d) => {
+        const category = cat.value === '+' ? ensureCategory(d, fresh.value, label) : cat.value;
+        return { ...bulkCategorise(d, new Set(chosen.map((t) => t.id)), category, pattern && keep.checked ? pattern : null), category };
+      });
+      last = { undo: r.undo, text: `${r.count} row${r.count === 1 ? '' : 's'} changed to ${label(r.category)}${r.others ? `, and ${r.others} more by the new rule` : ''}.` };
+      selecting = false;
+      picked.clear();
+      go('ledger');
+    });
+    bar.replaceChildren(...[
+      h('div', { class: 'row' }, h('label', { class: 'check' }, pickMany(matching, 'Select all matching rows'), `Select all ${matching.length}`),
+        h('strong', { role: 'status' }, `${chosen.length} selected, ${formatMoney(chosen.reduce((a, t) => a - t.cents, 0), cur)}`), h('button', { class: 'link', onclick: () => setSelecting(false) }, 'Cancel')),
+      chosen.length > 0 && h('div', { class: 'row' }, cat, fresh, h('button', { class: 'primary', onclick: apply }, `Change ${chosen.length}`)),
+      pattern && h('label', { class: 'check' }, keep, `Remember "${pattern}" for future imports${outside ? `. This also changes ${outside} matching rows not selected` : ''}`),
+    ].filter(Boolean));
+  };
+
   const assign = guard(async (rows) => {
     const kind = f.account.slice(5);
     const id = await pickAccount(data, kind);
@@ -115,11 +168,13 @@ export function render({ data, go }) {
   });
 
   const setCategory = async (t, category) => {
+    last = null;
     await store.update((d) => { Object.assign(d.transactions.find((x) => x.id === t.id), { category, catSource: 'manual' }); });
     go('ledger');
   };
-  const saveRule = guard(async (t) => { if (await ruleDialog({ pattern: suggestPattern(t.description), category: t.category, tx: t })) go('ledger'); });
+  const saveRule = guard(async (t) => { last = null; if (await ruleDialog({ pattern: suggestPattern(t.description), category: t.category, tx: t })) go('ledger'); });
   const remove = guard(async (t) => {
+    last = null;
     const ok = await dialog({ title: 'Delete transaction?', submit: 'Delete', danger: true, body: h('p', null, `${t.date}, ${t.description}, ${formatMoney(t.cents, cur)}`) });
     if (!ok) return;
     await store.update((d) => { d.transactions = d.transactions.filter((x) => x.id !== t.id); });
@@ -139,7 +194,8 @@ export function render({ data, go }) {
   const rowOf = (t) => {
     const rec = recurring.get(t.id);
     return h('tr', null, h('td', { class: 'nowrap' }, t.date),
-      td(h('button', { class: 'link left tap', title: 'Edit, or create a category rule', onclick: () => (matchMedia('(min-width: 1024px)').matches ? saveRule(t) : edit(t)) }, t.description),
+      td(selecting && !t.payslip && h('input', { type: 'checkbox', class: 'pick', checked: picked.has(t.id), 'aria-label': `Select ${t.description} ${t.date}`, onchange: () => toggle(t) }),
+        h('button', { class: 'link left tap', title: 'Edit, or create a category rule', onclick: () => (selecting ? !t.payslip && toggle(t) : matchMedia('(min-width: 1024px)').matches ? saveRule(t) : edit(t)) }, t.description),
         t.category === DEBT && t.cents < 0 ? h('span', { class: 'chip debt' }, isPenalty(t) ? 'Debt / Interest or late fee' : rec ? 'Debt / Recurring outstanding' : 'Debt')
           : rec && h('span', { class: 'chip' }, `Recurring ${rec.cadence}`),
         t.payslip && h('small', { class: 'block' }, `Gross ${formatNumber(t.payslip.gross)}, deductions ${formatNumber(t.payslip.deductions)}`)),
@@ -151,7 +207,10 @@ export function render({ data, go }) {
   };
 
   const mark = (el, on) => { el.classList.toggle('on', !!on); return el; };
-  const set = (k) => (v) => { f[k] = v; if (chips[k]) mark(chips[k], k === 'sort' ? v !== 'new' : v); shown = PAGE; update(); if (k === 'month' || k === 'account') drawTiles(); };
+  const set = (k) => (v) => { f[k] = v; if (chips[k]) mark(chips[k], k === 'sort' ? v !== 'new' : v); shown = PAGE;
+    // Never keep rows selected that the new filter hides.
+    if (k !== 'sort' && k !== 'grouped') { picked.clear(); last = null; }
+    update(); drawBar(); if (k === 'month' || k === 'account') drawTiles(); };
   const chips = {
     month: select([['', 'All months'], ...months.map((m) => [m, monthLabel(m, true)])], f.month, set('month'), { 'aria-label': 'Month' }),
     category: select([['', 'All categories'], ...filterOptions()], f.category, set('category'), { 'aria-label': 'Category' }),
@@ -174,9 +233,11 @@ export function render({ data, go }) {
   };
   update();
   drawTiles();
+  drawBar();
   return h('div', { class: 'stack' }, h('h1', null, 'Ledger'), tiles, card(null,
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search description or amount', 'aria-label': 'Search', value: f.q, oninput: (e) => set('q')(e.target.value) }),
       Object.values(chips)),
+    bar,
     body));
 }

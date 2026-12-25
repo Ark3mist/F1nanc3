@@ -199,3 +199,7 @@ dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--s
 
 .switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; } .switch button { border-color: transparent; background: none; color: var(--ink2); } .switch [aria-pressed=true] { background: var(--status); border-color: var(--status-line); color: var(--good); font-weight: 600; }
 @media (min-width: 768px) { .switch { width: 360px; } }
+
+/* bulk selection */
+.bulk { display: grid; gap: .6rem; margin: .8rem 0 .4rem; } .bulk:has(.pick) { background: var(--raised); border: 1px solid var(--status-line); border-radius: 12px; padding: .7rem .85rem; } .bulk .row > select, .bulk .row > input:not(.pick) { flex: 1 1 170px; min-width: 0; } .bulk .check { cursor: pointer; } .note.inline { margin: 0; padding: .35rem .7rem; }
+.pick { position: relative; z-index: 1; vertical-align: middle; margin: 0 .55rem 0 0; } .bulk .check .pick { margin: 0; } [hidden] { display: none !important; }

@@ -310,6 +310,32 @@ try {
     await page.getByRole('button', { name: 'Petrol', exact: true }).waitFor();
   });
 
+  await step('select all, change category once, undo', async () => {
+    await tab('Ledger');
+    await page.getByLabel('Search').fill('zus coffee');
+    await page.getByRole('button', { name: 'Select rows' }).click();
+    await page.getByLabel('Select all matching rows').check();
+    await page.getByText('10 selected').waitFor();
+    await page.getByLabel('New category for selected rows').selectOption('+');
+    await page.getByLabel('Name of the new category').fill('Coffee');
+    assert.ok(await page.getByLabel(/Remember "ZUS COFFEE KLCC"/).isChecked());
+    await page.getByRole('button', { name: 'Change 10' }).click();
+    await page.getByText('10 rows changed to Coffee.').waitFor();
+    const cats = () => page.locator('.ledger tr:not(.group) select').evaluateAll((els) => [...new Set(els.map((e) => e.value))]);
+    assert.deepEqual(await cats(), ['Coffee']);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await page.getByText('Change undone.').waitFor();
+    assert.deepEqual(await cats(), ['Dining & Food']);
+    // Changing the search must drop the selection, so hidden rows are never edited.
+    await page.getByRole('button', { name: 'Select rows' }).click();
+    await page.getByLabel('Select all matching rows').check();
+    await page.getByLabel('Search').fill('shell');
+    await page.getByText('0 selected').waitFor();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByLabel('Search').fill('');
+    await tab('Dashboard');
+  });
+
   await step('savings: history, and a pot with a monthly plan', async () => {
     await page.getByRole('button', { name: 'See savings over time' }).click();
     await page.getByRole('button', { name: 'Savings', pressed: true }).waitFor();

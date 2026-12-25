@@ -1,8 +1,8 @@
 // Offline shell + egress guard. The two generated blocks below are written by
 // `npm run stamp`. Do not edit them by hand.
-const VERSION = 'e3094191d36b';
+const VERSION = '3e87b6dce7ae';
 const ASSETS = {
-  'css/app.css': 'sha256-f3B78w2hevtwCsoQUunonFgF8zaiBpqDMwTr8UaNMus=',
+  'css/app.css': 'sha256-vWGav+GxO45MYLiyPF+WugaOEqcxJBV0FIPrRMuksDk=',
   'icons/icon-192.png': 'sha256-RjSd/zkEL2QJ0oxJog7X5rinWkNrQfJZzHPPLpFg+KM=',
   'icons/icon-512.png': 'sha256-lNJlM0cO7lk6j9xYIb7fqErb9nEludCkpkOljJOZV38=',
   'index.html': 'sha256-cshDFqg0B7eUDkvDKj4W6n4EYUo53YRHt2C68rEShhU=',
@@ -12,7 +12,7 @@ const ASSETS = {
   'js/core/commitments.js': 'sha256-NxeA5JeP1sSS0KZnxj+qRAIbvUqdXQ0xdFG9LQLEwCU=',
   'js/core/crypto.js': 'sha256-rInb8swV19jydcOi0n4I+MjBJDaabWY/Hq1waNxRAoY=',
   'js/core/csv.js': 'sha256-xPxgY+avZJuagRrvPW+B5SGwsU+7fIGiKr9TjvPhyMY=',
-  'js/core/custom.js': 'sha256-GAr6Nxc5lp9CFzikjtYrJuFgGSQx277ZafdJRpNw9jw=',
+  'js/core/custom.js': 'sha256-DAsTXH+fGFAAp9ZTwRFy7odX4Hr4ZpbfruHq1m3yws0=',
   'js/core/dates.js': 'sha256-PDnALRXh58xq9IRCdrHmGSBcQRcrBBZRFnE9Zu7/+TI=',
   'js/core/dedupe.js': 'sha256-R0/3dr1BssKKjV9A+Q2LUFS4xdwtol6ydyZ7qqLnQuE=',
   'js/core/extract.js': 'sha256-0aJyF2wnL8omNxw+ti7XuwGi1ysRQrLfPpsXZMotIEU=',
@@ -33,7 +33,7 @@ const ASSETS = {
   'js/ui/dom.js': 'sha256-K8tLF3ilcE6AEY6I+un7qqqqd2QkE+u0hgyWJvoAqs8=',
   'js/ui/icons.js': 'sha256-OgyYl+1+cTOdf8Yk4gWmTxV3J+oMFYgLnW0WZjQ5k5w=',
   'js/ui/import.js': 'sha256-9/xXSNcvhsBZsl93EKuY3fSB7gxMHP5fnN700ElTsCM=',
-  'js/ui/ledger.js': 'sha256-yIHITAj4Mouno3L5DcYXXhHxCGvbj1IytD9oRBw5GMI=',
+  'js/ui/ledger.js': 'sha256-Gipn1hHI98ewnstZcKz49yrPQ0poVIdwCRUSzjYhCjs=',
   'js/ui/plan.js': 'sha256-NVF5r+UXjAh78xfeOmNXMxdh88OrhuSpGnN7Rzuvijc=',
   'js/ui/review.js': 'sha256-JeFCo1uimP1UVli1jLIB/cNpCRvIVDNYEjAtpRaHeow=',
   'js/ui/savings.js': 'sha256-FPueNM8rQ0ZjugbfFAGHIqmWp6BGqhk7gg8CNUDoXOY=',

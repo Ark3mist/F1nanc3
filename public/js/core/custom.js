@@ -66,3 +66,34 @@ export function deleteCategory(d, name) {
     d[list] = recategorise(d[list].map((t) => (t.category === name ? { ...t, catSource: 'none' } : t)), d.rules).transactions;
   }
 }
+
+/**
+ * Sets one category on many rows. With a pattern the merchant is remembered
+ * too, which can also change matching rows that were not selected.
+ * Returns the row count and what bulkUndo needs to put everything back.
+ */
+export function bulkCategorise(d, ids, category, pattern = null) {
+  const before = new Map(d.transactions.map((t) => [t.id, { category: t.category, catSource: t.catSource }]));
+  const undo = { rules: structuredClone(d.rules), rows: [] };
+  // With a rule the rows follow it. Without one they are fixed by hand.
+  for (const t of d.transactions) if (ids.has(t.id)) Object.assign(t, { category, catSource: pattern ? 'none' : 'manual' });
+  if (pattern) {
+    remember(d, pattern, category);
+    // A longer rule may claim a selected row. The user's choice still stands.
+    for (const t of d.transactions) if (ids.has(t.id) && t.category !== category) Object.assign(t, { category, catSource: 'manual' });
+  }
+  let others = 0;
+  for (const t of d.transactions) {
+    const old = before.get(t.id);
+    if (old.category === t.category && old.catSource === t.catSource) continue;
+    undo.rows.push([t.id, old]);
+    if (!ids.has(t.id) && old.category !== t.category) others++;
+  }
+  return { count: ids.size, others, undo };
+}
+
+export function bulkUndo(d, undo) {
+  const old = new Map(undo.rows);
+  d.rules = undo.rules;
+  for (const t of d.transactions) if (old.has(t.id)) Object.assign(t, old.get(t.id));
+}

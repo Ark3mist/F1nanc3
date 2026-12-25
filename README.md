@@ -61,6 +61,7 @@ tests/             unit tests and e2e/smoke.mjs
 - **Recurring** means regular monthly, quarterly or annual spacing with amounts within 25% of the median. Groceries, dining, 7-Eleven, fuel, shopping and healthcare must repeat to the cent.
 - **Spike alerts** need data in each of the three previous months.
 - **Custom categories**: type `SETEL = Petrol` under Vault & Rules. The category is created if needed and the merchant is remembered for past and future rows.
+- **Bulk edit**: in the Ledger, filter or search, tap Select rows, then change many categories at once. The merchant can be remembered, and the change can be undone until you do something else.
 - **Savings** (in the Plan tab, beside Commitments) separates what was left over (income minus spending) from what was seen moving to a savings account. Pot balances are entered by hand.
 - **Financial review** (`js/core/review.js`) runs fixed tests on one month and gives a verdict, an opinion and ranked advice. A "qualified" opinion lists what the ledger cannot show. The targets are common rules of thumb, not professional advice. If a payslip prints year-to-date EPF, the review can tell whether that month's pay was high or low.
 - **Commitments** (loans, family support, rent) are matched to a real statement row first: by the text you give, or by amount, within 10 days of the due day. Only an unmatched one is added, as an expected amount, in months that have data. Matched transfers count as spending.
