@@ -72,7 +72,7 @@ export function render({ data, go, stale, wide }) {
   const total = groups.reduce((x, g) => x + g.value, 0);
   const ranked = [...groups].sort((x, y) => y.value - x.value);
   const share = (g) => `${((g.value / total) * 100).toFixed(0)}%`;
-  const badge = (g) => h('span', { class: 'cat-icon', style: { color: g.color, background: `${g.color}2e` } }, icon(g.icon));
+  const badge = (g) => h('span', { class: 'cat-icon', style: { color: g.color, background: `color-mix(in srgb, ${g.color} 18%, transparent)` } }, icon(g.icon));
   const breakdown = card('Spending Breakdown', groups.length ? [
     spendingArc(groups, cur, open),
     h('div', { class: 'metrics' }, ranked.slice(0, 4).map((g) => h('button', { class: 'metric', onclick: () => open(g.name) }, badge(g),

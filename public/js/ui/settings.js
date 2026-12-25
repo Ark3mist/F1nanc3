@@ -5,6 +5,8 @@ import { allCategories, deleteCategory, ensureCategory, parseShortcut, remember,
 import { label } from './categories.js';
 import { renameAccount } from './accounts.js';
 import { ruleDialog } from './ledger.js';
+import { apply as applyUpdate, check as checkUpdate, onUpdate, updateState } from './updates.js';
+import { RELEASES, VERSION } from '../version.js';
 import * as store from '../store.js';
 
 /** Shown here, enforced in app.js. */
@@ -72,6 +74,28 @@ function shortcut(again) {
   }) }, h('div', { class: 'row' }, input, h('button', { type: 'submit', class: 'primary' }, 'Remember')), error);
 }
 
+function versionCard() {
+  const text = h('p', { role: 'status' });
+  const button = h('button', { onclick: () => (updateState().status === 'ready' ? applyUpdate() : checkUpdate()) });
+  const notes = h('ul', { class: 'notes' });
+  const draw = ({ status, info }) => {
+    const waiting = status === 'ready';
+    text.textContent = { idle: `You have version ${VERSION}.`, checking: 'Checking…', current: `Version ${VERSION} is the latest. A release can take up to 10 minutes to appear.`,
+      ready: `Version ${info?.version ?? 'new'} is ready. You have ${VERSION}.`, updating: 'Updating…', offline: 'You are offline. Connect to the internet to check.',
+      failed: 'The update could not be downloaded and verified. Nothing was changed. Try again later.', unavailable: 'Updates are not available in this browser mode.' }[status];
+    button.textContent = waiting ? 'Update and lock' : 'Check for updates';
+    button.className = waiting ? 'primary' : '';
+    button.disabled = status === 'checking' || status === 'updating';
+    notes.replaceChildren(...(waiting ? info.notes : []).map((n) => h('li', null, n)));
+  };
+  const el = card('App version', text, notes, h('div', { class: 'row' }, button),
+    h('details', null, h('summary', null, 'What changed'), RELEASES.map((r) => [h('p', null, h('strong', null, r.version)), h('ul', { class: 'notes' }, r.notes.map((n) => h('li', null, n)))])),
+    h('p', { class: 'muted' }, 'Updates never install by themselves. Export a backup first.'));
+  draw(updateState());
+  onUpdate(el, draw);
+  return el;
+}
+
 function categoryCard(data, again) {
   const ask = (title, value) => dialog({ title, submit: 'Save', body: field('Category name', h('input', { name: 'name', value, required: true, maxlength: 24 })), onSubmit: (fd) => fd.get('name').trim() });
   return card('Your categories', data.settings.categories.length ? table(['Name', { label: 'Rows', num: 1 }, ''], data.settings.categories.map((c) => h('tr', null, td(c), num(data.transactions.filter((t) => t.category === c).length),
@@ -127,6 +151,7 @@ export function render({ data, go }) {
       })))),
     h('div', { class: 'col' },
       card('Preferences', h('div', { class: 'form-grid' },
+        field('Appearance', select([['day', 'Day'], ['night', 'Night'], ['auto', 'Same as device']], globalThis.appTheme.get(), (v) => globalThis.appTheme.set(v)), 'Kept on this device only.'),
         field('Currency symbol', h('input', { value: data.settings.currency, maxlength: 5, onchange: guard(async (e) => {
           const v = e.target.value.trim() || 'MYR';
           await store.update((d) => { d.settings.currency = v; });
@@ -140,6 +165,7 @@ export function render({ data, go }) {
           d.settings.discretionary = [...s];
         })) }), label(c))))),
       categoryCard(data, again),
+      versionCard(),
       card('Passphrase and lock', h('p', { class: 'muted' }, `Locks automatically after ${AUTO_LOCK_MINUTES} minutes without activity.`), h('div', { class: 'row' }, h('button', { onclick: () => store.lock() }, 'Lock vault now'), h('button', { onclick: guard(async () => {
         const ok = await dialog({
           title: 'Change passphrase', submit: 'Change',

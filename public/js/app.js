@@ -1,6 +1,8 @@
 import { h, field, toast, guard } from './ui/dom.js';
 import { MIN_PASSPHRASE } from './core/crypto.js';
 import * as store from './store.js';
+import * as updates from './ui/updates.js';
+import { VERSION } from './version.js';
 import * as dashboard from './ui/dashboard.js';
 import * as importer from './ui/import.js';
 import * as ledger from './ui/ledger.js';
@@ -69,7 +71,7 @@ async function lockScreen() {
   root.replaceChildren(h('main', { class: 'lock card' }, icon('vault', 'hero'), h('h1', null, 'SafeVault Offline'),
     h('p', { class: 'muted' }, exists ? 'The vault is locked.' : 'Create an encrypted vault. Your data stays on this device.'), form,
     h('div', { class: 'row' }, h('button', { class: 'link', onclick: guard(async () => { if (await settings.importBackup()) start(); }) }, 'Restore from backup'),
-      exists && h('button', { class: 'link', onclick: guard(settings.wipeDevice) }, 'Forgot passphrase: wipe'))));
+      exists && h('button', { class: 'link', onclick: guard(settings.wipeDevice) }, 'Forgot passphrase: wipe')), h('small', { class: 'version' }, `Version ${VERSION}`)));
   form.elements.pass.focus();
 }
 
@@ -91,7 +93,7 @@ function go(name, filter) {
       h('nav', { 'aria-label': 'Main' },
         h('div', { class: 'nav-bg', 'aria-hidden': 'true' }, h('span'),
           h('svg', { viewBox: '0 0 132 100', preserveAspectRatio: 'none' }, h('path', { class: 'nav-fill', d: 'M0,26C26,26 30,1 66,1S106,26 132,26V100H0Z' }), h('path', { class: 'nav-line', d: 'M0,26C26,26 30,1 66,1S106,26 132,26' })), h('span'))),
-      h('div', { class: 'side-foot' }, lockButton('lock-side'), h('small', null, h('kbd', null, 'Alt+L'), ' lock  ', h('kbd', null, 'Alt+1–5'), ' switch view'))),
+      h('div', { class: 'side-foot' }, lockButton('lock-side'), h('small', null, h('kbd', null, 'Alt+L'), ' lock  ', h('kbd', null, 'Alt+1–5'), ' switch view'), h('small', { class: 'version' }, VERSION))),
     h('main', { class: `view-${name}` }, stale && name !== 'settings' && name !== 'dashboard' && h('p', { class: 'note warn' }, 'No backup in the last 30 days. ',
       h('button', { class: 'link', onclick: () => go('settings') }, 'Back up now')),
     PAGES[tab].view.render({ data, go, stale, wide: wide.matches }))));
@@ -122,32 +124,12 @@ function start() {
 
 store.onError((e) => toast(`Not saved: ${e.message}`, 'error'));
 
-/* ---------- offline + controlled updates ---------- */
-async function registerWorker() {
-  if (!('serviceWorker' in navigator)) return;
-  const had = !!navigator.serviceWorker.controller;
-  const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
-  const offer = (worker) => {
-    if (!worker || !had || document.getElementById('update')) return;
-    document.body.append(h('div', { id: 'update', role: 'status' }, 'A new version is ready. ', h('button', { onclick: async () => {
-      navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
-      await store.flush();
-      worker.postMessage('activate');
-    } }, 'Update and lock')));
-  };
-  offer(reg.waiting);
-  reg.addEventListener('updatefound', () => {
-    const w = reg.installing;
-    w?.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); });
-  });
-}
-
 if (window.top !== window.self) {
   // frame-ancestors is not available in a <meta> policy, so refuse framing here.
   root.textContent = 'SafeVault Offline does not run inside another page.';
 } else if (!globalThis.isSecureContext || !crypto.subtle) {
   root.textContent = 'SafeVault Offline needs HTTPS or localhost for encryption.';
 } else {
-  registerWorker().catch((e) => console.warn('Offline mode unavailable:', e.message));
+  updates.init().catch((e) => console.warn('Offline mode unavailable:', e.message));
   lockScreen().catch((e) => { root.textContent = `Storage unavailable: ${e.message}. Private browsing may block it.`; });
 }

@@ -356,6 +356,39 @@ try {
     await page.getByRole('button', { name: 'Add commitment' }).waitFor();
   });
 
+  await step('day and night: applied at once, kept through a lock, readable text', async () => {
+    const page_ = () => page.evaluate(() => getComputedStyle(document.body).color + document.documentElement.dataset.theme);
+    await tab('Vault & Rules');
+    const night = await page_();
+    await page.getByLabel('Appearance').selectOption('day');
+    const day = await page_();
+    assert.ok(night.endsWith('dark') && day.endsWith('light') && night !== day);
+    await page.getByRole('button', { name: 'AES-GCM Encrypted. Lock vault' }).click();
+    await page.getByLabel('Passphrase').waitFor();
+    assert.ok((await page_()).endsWith('light'), 'lock screen follows the choice');
+    assert.deepEqual(await page.evaluate(() => Object.entries(localStorage)), [['safevault-theme', 'day']]);
+    await unlock('another long passphrase');
+    // Measured contrast of every text element against what is behind it.
+    const low = async () => page.evaluate(() => {
+      const rgb = (c) => { const x = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data]; };
+      const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+      const out = [];
+      for (const el of document.querySelectorAll('.shell *')) {
+        if (![...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) || !el.checkVisibility() || el.closest('svg, :disabled, option')) continue;
+        let b = el;
+        while (b && rgb(getComputedStyle(b).backgroundColor)[3] < 200) b = b.parentElement;
+        const [x, y] = [lum(rgb(getComputedStyle(el).color)), lum(rgb(getComputedStyle(b ?? document.documentElement).backgroundColor))].sort((p, q) => q - p);
+        if ((x + 0.05) / (y + 0.05) < 4.4) out.push(`${el.className || el.tagName}: ${el.textContent.trim().slice(0, 30)}`);
+      }
+      return [...new Set(out)];
+    });
+    for (const theme of ['day', 'night']) {
+      await tab('Vault & Rules');
+      await page.getByLabel('Appearance').selectOption(theme);
+      for (const t of ['Vault & Rules', 'Ledger', 'Plan', 'Import', 'Dashboard']) { await tab(t); assert.deepEqual(await low(), [], `${theme}: ${t}`); }
+    }
+  });
+
   await step('phone, tablet and desktop: right navigation, no sideways scroll', async () => {
     const bar = ['Import', 'Ledger', 'Dashboard', 'Plan', 'Vault & Rules'];
     const side = ['Dashboard', 'Import', 'Ledger', 'Plan', 'Vault & Rules'];

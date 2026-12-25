@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
-import { stamped } from '../scripts/stamp-sw.mjs';
+import { buildHash, readReleases, stamped } from '../scripts/stamp-sw.mjs';
+import { nextVersion } from '../scripts/release.mjs';
 
 const pub = new URL('../public/', import.meta.url);
 const read = (p) => readFileSync(new URL(p, pub), 'utf8');
@@ -23,7 +24,8 @@ test('app code has no network, HTML-injection or plaintext-storage calls', () =>
   const files = readdirSync(new URL('js/', pub), { recursive: true }).filter((f) => f.endsWith('.js'));
   assert.ok(files.length >= 15);
   for (const f of files) {
-    const code = read(`js/${f}`).replace(/^\s*(\/\/|\/?\*).*$/gm, '');
+    // theme.js may keep one non-financial setting for the lock screen.
+    const code = read(`js/${f}`).replace(f === 'theme.js' ? /localStorage\.(get|set)Item\(KEY/g : /$^/, '').replace(/^\s*(\/\/|\/?\*).*$/gm, '');
     assert.doesNotMatch(code, /\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|localStorage|sessionStorage/, f);
     assert.doesNotMatch(code.replace('http://www.w3.org/2000/svg', ''), /https?:\/\//, f);
   }
@@ -42,4 +44,20 @@ test('service worker refuses every off-origin or unknown request', async () => {
   assert.equal(await ask('https://me.github.io/F1nanc3/?a=1', 'GET', 'navigate'), 'cached');
   assert.equal(await ask('https://me.github.io/F1nanc3/js/app.js'), 'network');
   assert.deepEqual(fetched, ['https://me.github.io/F1nanc3/js/app.js']);
+});
+
+test('every change ships under a new version (else run: npm run release -- "What changed")', () => {
+  const [latest] = readReleases();
+  assert.match(latest.version, /^\d\d\.\d\d\.\d\d-v[1-9]\d*$/);
+  assert.ok(latest.notes.length);
+  assert.equal(latest.build, buildHash());
+  assert.ok(read('sw.js').includes(`"version":"${latest.version}"`));
+});
+
+test('version counts the updates of a day, in Malaysian time', () => {
+  const at = (s) => new Date(s);
+  assert.equal(nextVersion('26.12.25-v3', at('2026-12-25T10:00:00Z')), '26.12.25-v4');
+  assert.equal(nextVersion('26.12.25-v9', at('2026-12-25T15:59:00Z')), '26.12.25-v10');
+  assert.equal(nextVersion('26.12.25-v9', at('2026-12-25T16:01:00Z')), '26.12.26-v1');
+  assert.equal(nextVersion(undefined, at('2027-01-05T00:00:00Z')), '27.01.05-v1');
 });

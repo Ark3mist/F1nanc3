@@ -18,7 +18,8 @@ Open http://localhost:8080/F1nanc3/. Use `localhost`, not a LAN IP address: brow
 |---|---|
 | `npm test` | Unit tests |
 | `npm run test:e2e` | Browser test, including network-off operation. Needs Playwright installed globally. |
-| `npm run stamp` | Refresh asset hashes in `public/sw.js`. **Run after every change under `public/`.** Tests fail if you forget. |
+| `npm run stamp` | Refresh asset hashes in `public/sw.js` while developing. |
+| `npm run release -- "What changed"` | **Run before every push that changes `public/`.** Names the version `YY.MM.DD-vN`, where N counts that day's updates in Malaysian time, and stores the notes. Tests fail if you forget. Use `-- --amend` to fix a version that is not pushed yet. |
 
 ## Try it with fictional data
 
@@ -87,7 +88,7 @@ tests/             unit tests and e2e/smoke.mjs
 | Encryption | AES-256-GCM. The key comes from PBKDF2-SHA-256 with 600,000 iterations and a random 16-byte salt. Every save uses a new random IV. The header is authenticated too. |
 | Key handling | The key is non-extractable and held only in memory. Lock reloads the page, which discards the key and all decrypted data. Auto-lock uses wall-clock time, so it also triggers after a phone wakes. |
 | Page policy | The CSP sets `connect-src 'none'`, plus `form-action 'none'` and `base-uri 'none'`, which `default-src` does not cover. |
-| Service worker | Refuses every off-origin or unknown request. Verifies each file against its SHA-256. New versions wait for your approval, or until all tabs are closed. |
+| Service worker | Refuses every off-origin or unknown request. Verifies each file against its SHA-256. New versions wait for your approval, or until all tabs are closed. Vault & Rules shows the version, its notes and an update check. |
 | Untrusted text | Statement text is only ever inserted as text. There is no `innerHTML` in the app code. |
 | Concurrent tabs | A save fails instead of overwriting newer data from another tab. |
 
@@ -102,6 +103,8 @@ tests/             unit tests and e2e/smoke.mjs
 - **GitHub seeing your visit.** GitHub logs the IP address that downloads the app and its updates. It never receives financial data.
 
 pdf.js runs on the main thread by design. A worker takes its CSP from HTTP headers, which GitHub Pages cannot set, so a worker would not be bound by `connect-src 'none'`. The cost is a brief freeze on long PDFs.
+
+The day or night choice is kept unencrypted in `localStorage`, because the lock screen needs it.
 
 ## Limits
 

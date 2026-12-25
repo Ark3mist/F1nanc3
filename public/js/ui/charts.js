@@ -49,8 +49,8 @@ export function spendingArc(groups, currency, onpick) {
     const pick = () => onpick(g.name);
     return hover(h('g', { class: 'seg', role: 'button', tabindex: '0', 'aria-label': `${g.name}, ${formatMoney(g.value, currency)}, ${(share * 100).toFixed(1)}%`,
       onclick: pick, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } } },
-    h('path', { d: segment(cx, cy, R, 75, from, to), fill: g.color }),
-    h('path', { d: segment(cx, cy, 68, 60, from, to), fill: g.color }),
+    h('path', { d: segment(cx, cy, R, 75, from, to), style: { fill: g.color } }),
+    h('path', { d: segment(cx, cy, 68, 60, from, to), style: { fill: g.color } }),
     named && h('text', { x: lx, y: ly, 'text-anchor': mid < 0.42 ? 'end' : mid > 0.58 ? 'start' : 'middle' }, g.short)),
     [g.name, `${formatMoney(g.value, currency)} (${(share * 100).toFixed(1)}%)`]);
   }));
