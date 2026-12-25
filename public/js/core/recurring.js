@@ -37,7 +37,7 @@ function cadenceOf(dates) {
 const HABIT = new Set(['Groceries', 'Dining & Food', 'Transport & Fuel', 'Shopping', 'Healthcare', SEVEN_ELEVEN]);
 
 const COUNTER = /\b(\d{1,2})\s*(?:\/|OF)\s*(\d{1,2})\b/i;
-const PLAN = /INSTAL|EPP|EZYPAY|FLEXIPAY|PAYMENT PLAN|PAYLATER|ATOME/i;
+const PLAN = /INSTAL|EPP|EZYPAY|EZBELI|EASI-?PAY|\d+\s?MTHS?\b|FLEXIPAY|PAYMENT PLAN|PAYLATER|ATOME/i;
 
 /** "INSTALMENT 03/12" -> { paid: 3, total: 12, left: 9 } */
 export function installmentProgress(description) {
@@ -92,6 +92,12 @@ export function detectRecurring(transactions, { tolerance = 0.25 } = {}) {
         add(key, items, c);
         rest = rest.filter((t) => !items.includes(t));
       }
+    }
+    // A printed counter proves the commitment, even from a single statement.
+    const plans = group(rest.filter((t) => installmentProgress(t.description)), (t) => `${t.cents}/${installmentProgress(t.description).total}`);
+    for (const items of plans.values()) {
+      add(key, items, CADENCES[0]);
+      rest = rest.filter((t) => !items.includes(t));
     }
     // Pass 2: similar amounts, e.g. electricity. Not for habits.
     if (rest.length < 2 || HABIT.has(rest.at(-1).category)) continue;

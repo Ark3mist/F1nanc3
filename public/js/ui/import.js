@@ -1,6 +1,6 @@
 import { h, card, select, table, td, field, dialog, confirmDialog, toast, guard } from './dom.js';
 import { parseAmount, formatMoney, formatNumber, toInput } from '../core/money.js';
-import { today } from '../core/dates.js';
+import { daysBetween, today } from '../core/dates.js';
 import * as csv from '../core/csv.js';
 import { pdfToLines, PdfCancelled } from '../core/pdf-text.js';
 import { extractTransactions, extractPayslip, looksLikeCard } from '../core/extract.js';
@@ -66,6 +66,10 @@ async function handleFile(file, go) {
       else if (r.reconcile) notices.push(['warn', `The rows are off by ${formatMoney(Math.abs(r.reconcile.difference), store.state().settings.currency)} against the statement’s closing balance. A row is missing, extra or misread.`]);
       else notices.push(['warn', `PDF rows are heuristic guesses. Compare the row count (${r.rows.length}) and totals with the statement.`]);
       if (r.skipped && !r.reconcile?.ok) notices.push(['info', `${r.skipped} line${r.skipped > 1 ? 's' : ''} with an amount did not look like a transaction (totals, balances) and ${r.skipped > 1 ? 'were' : 'was'} left out.`]);
+      const latest = r.rows.map((x) => x.date).filter(Boolean).sort().at(-1);
+      if (latest && (latest > today() || daysBetween(latest, today()) > 400)) {
+        notices.push(['warn', `These rows run up to ${latest}. Check that the year is right.`]);
+      }
       await stage(r.rows, file.name);
     }
     go('import');

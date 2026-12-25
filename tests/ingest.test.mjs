@@ -157,3 +157,32 @@ test('undated finance charge becomes a flagged row; a lost row breaks the proof'
   pages[2].shift();
   assert.deepEqual(extractTransactions(pages, 'card').reconcile, { ok: false, difference: 5000 });
 });
+
+// Layout modelled on a statement that covers several cards. All data is made up.
+const multiCard = () => [
+  ['SAMPLE CARD CENTRE', 'STATEMENT OF ACCOUNT', 'Statement Date 05 JAN 26', 'Payment Due Date 25 JAN 26', 'Credit Limit (RM) 10,000.00',
+    'IMPORTANT NOTICE EFFECTIVE 1 OCTOBER 2024, CERTAIN SERVICES WILL BE TAXED'],
+  ['20 days from the Statement Date and applicable if'],
+  ['Statement Date 05 JAN 26 Minimum Payment Due 50.00', 'Previous Balance Credit / Payment Debit / Fees', '300.00 302.00 .00 160.00 .00 158.00',
+    'CREDIT LIMIT RM 10,000.00', 'PREVIOUS BAL 200.00', "25 DEC PAYMENT REC'D WITH THANKS 200.00 CR", '05 JAN CASH REBATE OTHERS 2.00 CR',
+    '09 DEC 24MTH-EZBELI SAMPLE SHOP 06/24 100.00', '16 DEC CBTL-SAMPLE MALL MY 20.00', 'SUB-TOTAL 118.00'],
+  ['MINIMUM PAYMENT DUE 25.00', 'PREVIOUS BAL 100.00', "25 DEC PAYMENT REC'D WITH THANKS 100.00 CR", '08 DEC 99 SPEEDMART-0001 MY 15.00'],
+  ['01 JAN AEON CO - SAMPLE MY 25.00', 'SUB-TOTAL 40.00', 'MINIMUM PAYMENT DUE 25.00'],
+];
+
+test('multi-card PDF: two-digit statement year beats dates in notices', () => {
+  const pages = multiCard();
+  assert.equal(looksLikeCard(pages.flat()), true);
+  const r = extractTransactions(pages, 'card');
+  assert.deepEqual(r.rows.map((x) => [x.date, x.cents]), [['2025-12-25', 20000], ['2026-01-05', 200], ['2025-12-09', -10000],
+    ['2025-12-16', -2000], ['2025-12-25', 10000], ['2025-12-08', -1500], ['2026-01-01', -2500]]);
+  assert.ok(r.rows.every((x) => !x.flags.length));
+  assert.deepEqual(r.reconcile, { ok: true, difference: 0 });
+  pages[4].shift();
+  assert.equal(extractTransactions(pages, 'card').reconcile.difference, 2500);
+});
+
+test('a real closing balance after a sub-total takes precedence', () => {
+  const r = extractTransactions([['Statement Date 05 JAN 26', 'PREVIOUS BALANCE 100.00', '02 JAN SHOP 10.00', 'SUB-TOTAL 10.00', 'STATEMENT BALANCE 110.00']], 'card');
+  assert.deepEqual(r.reconcile, { ok: true, difference: 0 });
+});

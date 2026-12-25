@@ -8,16 +8,39 @@ const DATE = `(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[-/ ]?${MON}(?:[-/ ,]*20\\d{2}|[-/
 const LINE_DATE = new RegExp(`^(${DATE})\\s+(.*)$`, 'i');
 const FULL_DATE = new RegExp(`\\b(\\d{1,2}[-/ ]${MON}[-/ ,]*20\\d{2}|\\d{1,2}[/-]\\d{1,2}[/-](?:20)?\\d{2}|20\\d{2}-\\d{2}-\\d{2})\\b`, 'gi');
 const AMOUNT = /(?<![\d.,/])[-+(]?\s?(?:RM|MYR|\$)?\s?(?:\d{1,3}(?:,\d{3})+|\d*)\.\d{2}(?![\d/%.])\)?(?:\s?(?:CR|DR)\b|[-+](?!\d))?/gi;
-const NOT_A_ROW = /(opening|closing|previous|beginning|ending|outstanding|current|new|statement) balance|balance (b\/?f|c\/?f|brought|carried)|baki (awal|akhir)|credit limit|payment due|minimum (payment|amount) due|statement (date|period)|sub-?total|^\W*total|^\W*jumlah/i;
-const OPENING = /(opening|previous|beginning) balance|balance (b\/?f|brought)|baki awal/i;
+const NOT_A_ROW = /(opening|closing|previous|beginning|ending|outstanding|current|new|statement) bal(ance)?\b|balance (b\/?f|c\/?f|brought|carried)|baki (awal|akhir)|credit limit|payment due|minimum (payment|amount) due|statement (date|period)|sub-?total|^\W*total|^\W*jumlah/i;
+const OPENING = /(opening|previous|beginning) bal(ance)?\b|balance (b\/?f|brought)|baki awal/i;
 const CLOSING = /(statement|closing|ending|new) balance|baki akhir/i;
+const SUBTOTAL = /^\W*sub-?total/i; // some card statements close each card with this
 const PENALTY = /finance charge|interest charge|late (payment )?(charge|fee)/i;
 
 /** Statement titles are explicit, so a wrong choice in the UI can be corrected. */
-export const looksLikeCard = (lines) => lines.slice(0, 15).some((l) => /credit card statement|penyata kad kredit/i.test(l));
+export const looksLikeCard = (lines) => lines.slice(0, 15).some((l) => /credit card statement|penyata kad kredit|card cent(re|er)/i.test(l))
+  || (lines.some((l) => /credit limit/i.test(l)) && lines.some((l) => /minimum payment due/i.test(l)));
+
+const LABEL = /statement[^\d]{0,20}date|tarikh penyata/i;
+// Two-digit years are safe only here: elsewhere "13 NOV 04 NOV" would read as 2004.
+const LABELLED_DATE = new RegExp(`\\b(\\d{1,2}[-/ ]?${MON}[-/ ,]*(?:20\\d{2}|\\d{2}(?!\\d))|\\d{1,2}[/-]\\d{1,2}[/-](?:20)?\\d{2}|20\\d{2}-\\d{2}-\\d{2})\\b`, 'i');
+
+/** The date printed next to, or just under, the "Statement Date" label. */
+function statementDate(lines) {
+  const at = lines.flatMap((l, i) => (LABEL.test(l) ? [i] : []));
+  const read = (s) => { const m = s?.match(LABELLED_DATE); return m ? parseDate(m[1]) : null; };
+  for (const i of at) {
+    const d = read(lines[i].slice(lines[i].search(LABEL)));
+    if (d) return d;
+  }
+  for (const i of at) for (const n of [1, 2, 3]) { const d = read(lines[i + n]); if (d) return d; }
+  return null;
+}
 
 /** A date without a year belongs to the last such month before the statement date. */
 function yearInference(lines) {
+  const printed = statementDate(lines);
+  if (printed) {
+    const [y, m] = printed.split('-').map(Number);
+    return { known: true, date: printed, infer: (mon) => (mon > m ? y - 1 : y) };
+  }
   let text = lines.filter((l) => /statement|tarikh penyata|period/i.test(l)).join(' ');
   if (!text.match(FULL_DATE)) text = lines.slice(0, 60).join(' ');
   const found = [...text.matchAll(FULL_DATE)].map((m) => parseDate(m[1])).filter(Boolean);
@@ -45,6 +68,7 @@ export function extractTransactions(pages, account, { fallbackYear } = {}) {
   let skipped = 0;
   const openings = [];
   const closings = [];
+  let subtotal = false; // the last closing figure was only a sub-total
   let inTable = false; // between an opening and a closing balance
   let open = null; // last row, while it may still gain description lines
 
@@ -57,8 +81,10 @@ export function extractTransactions(pages, account, { fallbackYear } = {}) {
         const atEnd = last && !line.slice(last.index + last[0].length).trim();
         // A card balance is money owed, so an unmarked figure is positive debt.
         const value = last && signed(parseAmount(last[0]), account === 'card' ? 'DR' : 'CR');
-        if (OPENING.test(line) && atEnd) { balance = value; openings.push(value); inTable = true; }
-        else if (CLOSING.test(line) && atEnd && inTable) { closings.push(value); inTable = false; }
+        if (OPENING.test(line) && atEnd) { balance = value; openings.push(value); inTable = true; subtotal = false; }
+        else if (CLOSING.test(line) && atEnd && inTable) { closings.push(value); inTable = false; subtotal = false; }
+        else if (CLOSING.test(line) && atEnd && subtotal) { closings[closings.length - 1] = value; subtotal = false; }
+        else if (account === 'card' && SUBTOTAL.test(line) && atEnd && inTable) { closings.push(value); inTable = false; subtotal = true; }
         else if (amounts.length) skipped++;
         open = null;
         continue;

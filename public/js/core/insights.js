@@ -33,8 +33,8 @@ export function monthSummary(transactions, month, matched = reconcilePayslips(tr
       if (t.account !== 'bank' || t.cents > 0) continue;
       if (/CARD|\bCC\b|VISA/i.test(t.description)) s.cardPayments -= t.cents;
       else s.transfersOut -= t.cents;
-    } else if (t.category === UNCATEGORIZED && t.cents > 0) s.unclassifiedIn += t.cents;
-    // Refunds reduce the category they came from.
+    } else if (t.category === UNCATEGORIZED && t.cents > 0 && t.account !== 'card') s.unclassifiedIn += t.cents;
+    // Refunds and card rebates reduce the category they came from.
     else s.byCategory[t.category] = (s.byCategory[t.category] ?? 0) - t.cents;
   }
   s.expense = Object.values(s.byCategory).reduce((a, b) => a + b, 0);

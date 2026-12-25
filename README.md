@@ -60,6 +60,7 @@ tests/             unit tests and e2e/smoke.mjs
 - **Recurring** means regular monthly, quarterly or annual spacing with amounts within 25% of the median. Groceries, dining, 7-Eleven, fuel, shopping and healthcare must repeat to the cent.
 - **Spike alerts** need data in each of the three previous months.
 - **PDF balance check:** if the statement prints opening and closing balances, the imported rows must add up to them exactly. The review screen says so, or shows the difference.
+- **E-wallet top-ups** on a card count as spending, because the app cannot see what the wallet paid for.
 - **Card PDFs** use the purchase date, not the posting date.
 - **CSV balance check:** if the file has a running balance, every row is checked against it. This catches swapped signs and missing rows.
 
@@ -92,7 +93,7 @@ pdf.js runs on the main thread by design. A worker takes its CSP from HTTP heade
 - Scanned PDFs are not supported (no OCR).
 - One currency at a time. The symbol is a label and nothing is converted.
 - Bank and card accounts are not separated by institution.
-- Outstanding balances are known only for instalments with a printed counter such as `03/12`.
+- Outstanding balances are known only for instalments with a printed counter such as `03/12`. One statement is enough for those.
 
 ## Never commit real statements
 
