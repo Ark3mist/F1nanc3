@@ -25,9 +25,9 @@ function nextDue(last) {
   return null;
 }
 
-export function render({ data, go, stale }) {
+export function render({ data, go, stale, wide }) {
   if (!data.transactions.length) {
-    return h('div', { class: 'stack' }, h('h1', { class: 'visually-hidden' }, 'Dashboard'),
+    return h('div', { class: 'stack' }, h('h1', { class: 'desktop-title' }, 'Dashboard'),
       h('section', { class: 'card empty' }, icon('import'), h('h2', null, 'No data yet'),
         h('p', { class: 'muted' }, 'Import a bank or card statement, or enter a payslip. To try the app first, use the fictional files in the repository’s sample_data folder.'),
         h('button', { class: 'primary', onclick: () => go('import') }, 'Go to Import')));
@@ -48,7 +48,7 @@ export function render({ data, go, stale }) {
     s.income && inMonth.some((t) => !t.payslip && t.category.startsWith('Income') && !a.matched.has(t.id)) && 'Bank credits'].filter(Boolean);
   const expenseFrom = ['bank', 'card', 'cash'].filter((k) => inMonth.some((t) => t.account === k && t.cents < 0)).map((k) => (k === 'card' ? 'CC' : ACCOUNTS[k]));
   const good = s.savingsRate != null && s.savingsRate >= 0;
-  const summary = h('section', { class: 'card' },
+  const summary = h('section', { class: 'card area-summary' },
     h('div', { class: 'row between' }, h('h2', { class: 'eyebrow' }, month === monthOf(today()) ? 'Net savings this month' : 'Net savings'),
       select(months.map((m) => [m, monthLabel(m, true)]), month, (v) => { month = v; go('dashboard'); }, { 'aria-label': 'Month', class: 'compact' })),
     h('div', { class: 'row hero' }, h('strong', { 'aria-label': $(s.net) }, h('small', null, `${s.net < 0 ? '\u2212' : ''}${cur}`), ` ${formatNumber(Math.abs(s.net))}`),
@@ -111,22 +111,28 @@ export function render({ data, go, stale }) {
   if (stale) say(WARN, 'No backup in the last 30 days', 'If this browser clears its storage, the ledger is lost.', link('Back up now', () => go('settings')));
 
   const money = (x) => num(formatNumber(x));
-  const insights = card('Offline Insights & Savings Advice', h('ul', { class: 'tips' }, rows.sort((x, y) => x.rank - y.rank).map((x) => x.row)),
-    h('details', null, h('summary', null, 'Where to cut'), a.cuts.items.length ? [
+  // Wide screens have room to show these tables at once, beside the advice.
+  const section = (title, ...kids) => h('details', { open: wide }, h('summary', null, title), ...kids);
+  const audit = [
+    section('Where to cut', a.cuts.items.length ? [
       h('p', { class: 'muted' }, `Based on ${a.cuts.months} month${a.cuts.months > 1 ? 's' : ''} up to ${name}, in ${cur}. Choose which categories count as discretionary in Vault & Rules.`),
       a.cuts.items.map((x) => h('div', { class: 'cut' }, h('strong', null, label(x.category)), h('small', null, `average ${formatNumber(x.monthly)} a month`),
         table(['Reduce by', { label: 'Saves / month', num: 1 }, { label: 'Saves / year', num: 1 }], [
           h('tr', null, td('15%'), money(x.cut15.monthly), money(x.cut15.annual)), h('tr', null, td('25%'), money(x.cut25.monthly), money(x.cut25.annual))]))),
     ] : h('p', { class: 'muted' }, 'No discretionary spending found.')),
-    h('details', null, h('summary', null, 'Recurring charges'), active.length ? [
+    section('Recurring charges', active.length ? [
       h('p', { class: 'muted' }, `${$(a.recurringAnnual)} over the next 12 months, ${$(a.recurringMonthly)} a month now, debt included. Instalment plans count only the payments left.`),
       table(['Charge', { label: 'Typical', num: 1 }, { label: 'Next 12 months', num: 1 }], active.map((r) => h('tr', null,
         td(r.name, h('small', { class: 'block' }, `${label(r.category)}, ${r.cadence}${r.plan ? `, payment ${r.plan.paid} of ${r.plan.total}` : ''}`)), money(r.typical), money(r.annual)))),
     ] : h('p', { class: 'muted' }, 'Nothing detected yet. A charge must repeat on a regular cycle in at least two months.')),
-    debts.length > 0 && h('details', null, h('summary', null, 'Debt and outstanding instalments'),
+    debts.length > 0 && section('Debt and outstanding instalments',
       h('p', { class: 'muted' }, a.outstanding ? `${$(a.outstanding)} left on instalment plans with a printed counter. Loans without one are not included.` : 'No instalment counters found, so the outstanding balance is unknown.'),
       table(['Debt', { label: 'Payment', num: 1 }, { label: 'Left', num: 1 }, { label: 'Outstanding', num: 1 }],
-        debts.map((r) => h('tr', null, td(r.name), money(r.typical), num(r.plan ? r.plan.left : 'unknown'), num(r.outstanding != null ? formatNumber(r.outstanding) : 'unknown'))))));
+        debts.map((r) => h('tr', null, td(r.name), money(r.typical), num(r.plan ? r.plan.left : 'unknown'), num(r.outstanding != null ? formatNumber(r.outstanding) : 'unknown'))))),
+  ];
+  const insights = card('Offline Insights & Savings Advice', h('ul', { class: 'tips' }, rows.sort((x, y) => x.rank - y.rank).map((x) => x.row)), !wide && audit);
+  insights.classList.add('area-insights');
+  breakdown.classList.add('area-breakdown');
 
   /* ---------- 4. ingestion status ---------- */
   const latest = {};
@@ -137,8 +143,12 @@ export function render({ data, go, stale }) {
   const items = (n) => `${n} item${n === 1 ? '' : 's'}`;
   const parts = [latest.bank && `Bank (${items(latest.bank.length)})`, latest.card && `CC Statement (${items(latest.card.length)})`,
     latest.payslip && `${monthLabel(monthOf(latest.payslip.at(-1).date)).split(' ')[0]} Payslip`, latest.cash && `Cash (${items(latest.cash.length)})`].filter(Boolean);
-  const status = h('section', { class: 'card status' }, icon('doc'), h('div', null, h('h2', null, 'Document Ingestion Status'),
+  const status = h('section', { class: 'card status area-status' }, icon('doc'), h('div', null, h('h2', null, 'Document Ingestion Status'),
     h('p', null, `Last ingested: ${parts.join(' • ') || 'none'} • Encrypted locally on IndexedDB`)));
 
-  return h('div', { class: 'stack' }, h('h1', { class: 'visually-hidden' }, 'Dashboard'), summary, breakdown, insights, status);
+  return [h('h1', { class: 'desktop-title' }, 'Dashboard'),
+    // Two independent columns when wide, so card heights never leave gaps.
+    wide ? h('div', { class: 'bento' }, h('div', { class: 'col' }, summary, insights, status),
+      h('div', { class: 'col' }, breakdown, card('Savings audit', audit)))
+      : h('div', { class: 'bento' }, summary, breakdown, insights, status)];
 }

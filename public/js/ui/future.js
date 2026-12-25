@@ -3,4 +3,4 @@ import { h } from './dom.js';
 import { icon } from './icons.js';
 
 export const render = () => h('section', { class: 'card empty' }, icon('future', 'dashed'),
-  h('h1', null, 'Reserved Module'), h('p', { class: 'muted' }, 'Coming soon. This slot is kept free for a future feature.'));
+  h('h1', null, 'Reserved Module'), h('p', { class: 'muted' }, 'Coming soon. This slot is reserved for upcoming modules. Nothing here reads or stores your data.'));

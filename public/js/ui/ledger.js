@@ -4,7 +4,7 @@ import { monthLabel, monthOf } from '../core/dates.js';
 import { DEBT, recategorise, suggestPattern } from '../core/rules.js';
 import { detectRecurring, isPenalty } from '../core/recurring.js';
 import { normaliseDescription } from '../core/dedupe.js';
-import { categoryOptions, filterOptions, matches } from './categories.js';
+import { categoryOptions, filterOptions, label, matches } from './categories.js';
 import * as store from '../store.js';
 
 const PAGE = 200;
@@ -70,36 +70,55 @@ export function render({ data, go }) {
       rows.length > shown ? h('button', { onclick: () => { shown += PAGE; update(); } }, `Show ${Math.min(PAGE, rows.length - shown)} more`) : '');
   };
 
+  const setCategory = async (t, category) => {
+    await store.update((d) => { Object.assign(d.transactions.find((x) => x.id === t.id), { category, catSource: 'manual' }); });
+    go('ledger');
+  };
+  const saveRule = guard(async (t) => { if (await ruleDialog({ pattern: suggestPattern(t.description), category: t.category, tx: t })) go('ledger'); });
+  const remove = guard(async (t) => {
+    const ok = await dialog({ title: 'Delete transaction?', submit: 'Delete', danger: true, body: h('p', null, `${t.date}, ${t.description}, ${formatMoney(t.cents, cur)}`) });
+    if (!ok) return;
+    await store.update((d) => { d.transactions = d.transactions.filter((x) => x.id !== t.id); });
+    go('ledger');
+  });
+  /** Small screens: one sheet with every action for a transaction. */
+  const edit = guard(async (t) => {
+    const leaveFor = (fn) => (e) => { e.target.closest('dialog').close(); fn(t); };
+    const category = await dialog({ title: 'Edit transaction', submit: 'Save category', onSubmit: (fd) => fd.get('category'),
+      body: h('div', { class: 'stack' }, h('p', null, h('strong', null, t.description), h('small', { class: 'block' }, `${t.date}, ${ACCOUNTS[t.account]}, ${formatMoney(t.cents, cur)}`)),
+        field('Category', select(categoryOptions(), t.category, null, { name: 'category' })),
+        h('div', { class: 'row' }, h('button', { type: 'button', onclick: leaveFor(saveRule) }, 'Save as rule'),
+          h('button', { type: 'button', class: 'danger', onclick: leaveFor(remove) }, 'Delete'))) });
+    if (category && category !== t.category) await setCategory(t, category);
+  });
+
   const rowOf = (t) => {
     const rec = recurring.get(t.id);
     return h('tr', null, h('td', { class: 'nowrap' }, t.date),
-      td(h('button', { class: 'link left', title: 'Create a category rule from this merchant',
-        onclick: guard(async () => { if (await ruleDialog({ pattern: suggestPattern(t.description), category: t.category, tx: t })) go('ledger'); }) }, t.description),
-      t.category === DEBT && t.cents < 0 ? h('span', { class: 'chip debt' }, isPenalty(t) ? 'Debt / Interest or late fee' : rec ? 'Debt / Recurring outstanding' : 'Debt')
-        : rec && h('span', { class: 'chip' }, `Recurring ${rec.cadence}`),
-      t.payslip && h('small', { class: 'block' }, `Gross ${formatNumber(t.payslip.gross)}, deductions ${formatNumber(t.payslip.deductions)}`)),
-      td(ACCOUNTS[t.account]),
-      td(select(categoryOptions(), t.category, guard(async (category) => {
-        await store.update((d) => { Object.assign(d.transactions.find((x) => x.id === t.id), { category, catSource: 'manual' }); });
-        go('ledger');
-      }), { 'aria-label': `Category for ${t.description}` })),
+      td(h('button', { class: 'link left tap', title: 'Edit, or create a category rule', onclick: () => (matchMedia('(min-width: 1024px)').matches ? saveRule(t) : edit(t)) }, t.description),
+        t.category === DEBT && t.cents < 0 ? h('span', { class: 'chip debt' }, isPenalty(t) ? 'Debt / Interest or late fee' : rec ? 'Debt / Recurring outstanding' : 'Debt')
+          : rec && h('span', { class: 'chip' }, `Recurring ${rec.cadence}`),
+        t.payslip && h('small', { class: 'block' }, `Gross ${formatNumber(t.payslip.gross)}, deductions ${formatNumber(t.payslip.deductions)}`)),
+      td(ACCOUNTS[t.account], h('span', { class: 'only-small' }, ` • ${label(t.category)}`)),
+      td(select(categoryOptions(), t.category, guard((category) => setCategory(t, category)), { 'aria-label': `Category for ${t.description}` })),
       num(h('span', { class: t.cents > 0 ? 'pos' : '' }, `${t.cents > 0 ? '+' : '\u2212'}${formatNumber(Math.abs(t.cents))}`)),
-      td(h('button', { class: 'icon', 'aria-label': `Delete ${t.description} ${t.date}`, onclick: guard(async () => {
-        const ok = await dialog({ title: 'Delete transaction?', submit: 'Delete', danger: true, body: h('p', null, `${t.date}, ${t.description}, ${formatMoney(t.cents, cur)}`) });
-        if (!ok) return;
-        await store.update((d) => { d.transactions = d.transactions.filter((x) => x.id !== t.id); });
-        go('ledger');
-      }) }, '×')));
+      h('td', { class: 'actions' }, h('button', { class: 'small', onclick: () => saveRule(t) }, 'Save as rule'),
+        h('button', { class: 'icon', 'aria-label': `Delete ${t.description} ${t.date}`, onclick: () => remove(t) }, '×')));
   };
 
-  const set = (k) => (v) => { f[k] = v; shown = PAGE; update(); };
+  const mark = (el, on) => { el.classList.toggle('on', !!on); return el; };
+  const set = (k) => (v) => { f[k] = v; if (chips[k]) mark(chips[k], v); shown = PAGE; update(); };
+  const chips = {
+    month: select([['', 'All months'], ...months.map((m) => [m, monthLabel(m, true)])], f.month, set('month'), { 'aria-label': 'Month' }),
+    category: select([['', 'All categories'], ...filterOptions()], f.category, set('category'), { 'aria-label': 'Category' }),
+    account: select([['', 'All sources'], ...Object.entries(ACCOUNTS)], f.account, set('account'), { 'aria-label': 'Source' }),
+    recurring: h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.recurring, onchange: (e) => set('recurring')(e.target.checked) }), 'Recurring'),
+  };
+  for (const [k, el] of Object.entries(chips)) mark(el, f[k]);
   update();
   return h('div', { class: 'stack' }, h('h1', null, 'Ledger'), card(null,
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search description or amount', 'aria-label': 'Search', value: f.q, oninput: (e) => set('q')(e.target.value) }),
-      select([['', 'All months'], ...months.map((m) => [m, monthLabel(m, true)])], f.month, set('month'), { 'aria-label': 'Month' }),
-      select([['', 'All categories'], ...filterOptions()], f.category, set('category'), { 'aria-label': 'Category' }),
-      select([['', 'All sources'], ...Object.entries(ACCOUNTS)], f.account, set('account'), { 'aria-label': 'Source' }),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.recurring, onchange: (e) => set('recurring')(e.target.checked) }), 'Recurring only')),
+      Object.values(chips)),
     body));
 }

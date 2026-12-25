@@ -8,17 +8,25 @@ import * as settings from './ui/settings.js';
 import * as future from './ui/future.js';
 import { icon } from './ui/icons.js';
 
-const AUTO_LOCK_MS = 15 * 60 * 1000;
+const AUTO_LOCK_MS = settings.AUTO_LOCK_MINUTES * 60 * 1000;
+const wide = matchMedia('(min-width: 1024px)');
 const root = document.getElementById('app');
-// Order is the order in the navigation bar. Dashboard sits in the notch.
+// Bottom bar order: Dashboard sits in the notch. The sidebar lists it first.
 const TABS = {
   import: { label: 'Import', icon: 'import', view: importer },
   ledger: { label: 'Ledger', icon: 'ledger', view: ledger },
   dashboard: { label: 'Dashboard', icon: 'dashboard', view: dashboard },
-  future: { label: 'Future', icon: 'future', view: future, reserved: true },
+  future: { label: 'Future', note: 'Reserved', icon: 'future', view: future, reserved: true },
   settings: { label: 'Vault & Rules', icon: 'vault', view: settings },
 };
+const SIDEBAR = ['dashboard', 'import', 'ledger', 'future', 'settings'];
 let tab = 'dashboard';
+
+/** Real DOM order, so keyboard focus follows what is on screen. */
+function orderNav() {
+  const nav = document.querySelector('nav');
+  nav?.append(...(wide.matches ? SIDEBAR : Object.keys(TABS)).map((k) => nav.querySelector(`[data-tab=${k}]`)));
+}
 
 /* ---------- lock screen ---------- */
 async function lockScreen() {
@@ -60,24 +68,38 @@ function go(name, filter) {
   tab = name;
   const data = store.state();
   const stale = data.transactions.length > 0 && (!data.settings.lastExport || Date.now() - Date.parse(data.settings.lastExport) > 30 * 86400000);
+  const lockButton = (cls) => h('button', { class: cls, title: 'Lock the vault now', 'aria-label': 'AES-GCM Encrypted. Lock vault', onclick: () => store.lock() }, icon('lock'), 'AES-GCM Encrypted');
   root.replaceChildren(h('div', { class: 'shell' },
-    h('header', null, h('div', { class: 'brand' }, 'SafeVault Offline'),
-      h('div', { class: 'pills' }, h('span', { class: 'pill live' }, h('i'), 'DEVICE ONLY • 100% OFFLINE'),
-        h('button', { class: 'pill', title: 'Lock the vault now', 'aria-label': 'AES-GCM Encrypted. Lock vault', onclick: () => store.lock() }, icon('lock'), 'AES-GCM Encrypted'))),
-    h('main', null, stale && name !== 'settings' && name !== 'dashboard' && h('p', { class: 'note warn' }, 'No backup in the last 30 days. ',
+    h('div', { class: 'side' },
+      h('header', null, h('div', { class: 'brand' }, 'SafeVault Offline'),
+        h('div', { class: 'pills' }, h('span', { class: 'pill live' }, h('i'), 'DEVICE ONLY • 100% OFFLINE'), lockButton('pill'))),
+      h('nav', { 'aria-label': 'Main' },
+        h('div', { class: 'nav-bg', 'aria-hidden': 'true' }, h('span'),
+          h('svg', { viewBox: '0 0 132 100', preserveAspectRatio: 'none' }, h('path', { class: 'nav-fill', d: 'M0,26C26,26 30,1 66,1S106,26 132,26V100H0Z' }), h('path', { class: 'nav-line', d: 'M0,26C26,26 30,1 66,1S106,26 132,26' })), h('span')),
+        Object.entries(TABS).map(([k, t]) => h('button', { 'data-tab': k, class: k === 'dashboard' ? 'center' : t.reserved ? 'reserved' : null, 'aria-current': k === tab ? 'page' : null, onclick: () => go(k) },
+          h('span', { class: 'nav-icon' }, icon(t.icon), t.reserved && icon('lock', 'mini'), k === 'settings' && stale && h('i', { class: 'dot', title: 'Backup due' })),
+          h('span', { class: 'nav-label' }, t.label, t.note && [' ', h('small', null, t.note)])))),
+      h('div', { class: 'side-foot' }, lockButton('lock-side'), h('small', null, h('kbd', null, 'Alt+L'), ' lock  ', h('kbd', null, 'Alt+1–5'), ' switch view'))),
+    h('main', { class: `view-${name}` }, stale && name !== 'settings' && name !== 'dashboard' && h('p', { class: 'note warn' }, 'No backup in the last 30 days. ',
       h('button', { class: 'link', onclick: () => go('settings') }, 'Back up now')),
-    TABS[tab].view.render({ data, go, stale })),
-    h('nav', { 'aria-label': 'Main' },
-      h('div', { class: 'nav-bg', 'aria-hidden': 'true' }, h('span'),
-        h('svg', { viewBox: '0 0 132 100', preserveAspectRatio: 'none' }, h('path', { class: 'nav-fill', d: 'M0,26C26,26 30,1 66,1S106,26 132,26V100H0Z' }), h('path', { class: 'nav-line', d: 'M0,26C26,26 30,1 66,1S106,26 132,26' })), h('span')),
-      Object.entries(TABS).map(([k, t]) => h('button', { class: k === 'dashboard' ? 'center' : t.reserved ? 'reserved' : null, 'aria-current': k === tab ? 'page' : null, onclick: () => go(k) },
-        h('span', { class: 'nav-icon' }, icon(t.icon), t.reserved && icon('lock', 'mini'), k === 'settings' && stale && h('i', { class: 'dot', title: 'Backup due' })),
-        h('span', null, t.label))))));
+    TABS[tab].view.render({ data, go, stale, wide: wide.matches }))));
+  orderNav();
   scrollTo(0, scroll);
 }
 
 function start() {
   go('dashboard');
+  wide.addEventListener('change', () => {
+    // Only the dashboard is rebuilt. Other views may hold half-typed input.
+    if (tab === 'dashboard') go('dashboard'); else orderNav();
+  });
+  addEventListener('keydown', (e) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || document.querySelector('dialog[open]')) return;
+    const target = SIDEBAR[Number(e.code.replace('Digit', '')) - 1];
+    if (e.code !== 'KeyL' && !target) return;
+    e.preventDefault();
+    if (target) go(target); else store.lock();
+  });
   // Wall-clock based: timers stop while a phone sleeps, timestamps do not.
   let last = Date.now();
   const check = () => { if (Date.now() - last >= AUTO_LOCK_MS) { store.lock(); return true; } return false; };

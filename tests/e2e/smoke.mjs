@@ -99,7 +99,7 @@ try {
     await page.getByLabel('PDF password').fill('dummy123');
     await page.getByRole('button', { name: 'Open' }).click();
     await page.getByText('4 of 4 rows selected').waitFor();
-    await page.locator('header').getByRole('button', { name: 'Lock vault' }).click();
+    await page.getByRole('button', { name: 'AES-GCM Encrypted. Lock vault' }).click();
     await unlock('not the right passphrase');
     await page.getByText('Wrong passphrase').waitFor();
     await unlock();
@@ -183,7 +183,7 @@ try {
     await page.getByLabel('Currency symbol').fill('USD');
     await page.getByLabel('Currency symbol').press('Tab');
     await page.getByText('changed in another tab').waitFor();
-    await page.locator('header').getByRole('button', { name: 'Lock vault' }).click();
+    await page.getByRole('button', { name: 'AES-GCM Encrypted. Lock vault' }).click();
     await other.getByRole('button', { name: 'Unlock' }).waitFor(); // lock spreads to every tab
     await other.close();
     await unlock();
@@ -198,21 +198,38 @@ try {
     await page.getByLabel('Repeat new passphrase').fill('another long passphrase');
     await page.getByRole('button', { name: 'Change', exact: true }).click();
     await page.getByText('Passphrase changed').waitFor();
-    await page.locator('header').getByRole('button', { name: 'Lock vault' }).click();
+    await page.getByRole('button', { name: 'AES-GCM Encrypted. Lock vault' }).click();
     await unlock();
     await page.getByText('Wrong passphrase').waitFor();
     await unlock('another long passphrase');
     await page.locator('nav').waitFor();
   });
 
-  await step('phone layout has no sideways scroll', async () => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    assert.deepEqual(await page.locator('nav button').allInnerTexts(), ['Import', 'Ledger', 'Dashboard', 'Future', 'Vault & Rules']);
-    for (const t of ['Import', 'Ledger', 'Future', 'Vault & Rules', 'Dashboard']) {
-      await tab(t);
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, t);
+  await step('phone, tablet and desktop: right navigation, no sideways scroll', async () => {
+    const bar = ['Import', 'Ledger', 'Dashboard', 'Future Reserved', 'Vault & Rules'];
+    const side = ['Dashboard', 'Import', 'Ledger', 'Future Reserved', 'Vault & Rules'];
+    for (const [width, height, order] of [[360, 740, bar], [390, 844, bar], [768, 1024, bar], [1024, 768, side], [1440, 900, side]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction((first) => document.querySelector('nav button').textContent === first, order[0]);
+      assert.deepEqual((await page.locator('nav button').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')), order);
+      for (const t of order) {
+        await tab(t);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${t} at ${width}px`);
+      }
     }
-    await shot('6-phone');
+    await tab('Dashboard');
+    await shot('6-desktop');
+  });
+
+  await step('small screens edit a transaction in a sheet; Alt keys switch views', async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await tab('Ledger');
+    await page.getByRole('button', { name: 'GUARDIAN PHARMACY' }).first().click();
+    await page.getByRole('dialog').getByLabel('Category').selectOption('Groceries');
+    await page.getByRole('button', { name: 'Save category' }).click();
+    await page.locator('.ledger tr', { hasText: 'GUARDIAN PHARMACY' }).first().getByText('Groceries').first().waitFor();
+    await page.keyboard.press('Alt+Digit1');
+    await page.locator('.bento').waitFor();
   });
 
   await step('auto-lock after 15 idle minutes, not before', async () => {

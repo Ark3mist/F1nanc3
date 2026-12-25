@@ -8,6 +8,7 @@ import { markDuplicates } from '../core/dedupe.js';
 import { categorise, compileRules } from '../core/rules.js';
 import * as store from '../store.js';
 import { categoryOptions } from './categories.js';
+import { icon } from './icons.js';
 import { ACCOUNTS } from './ledger.js';
 
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -119,7 +120,7 @@ function mapperView(go) {
       h('td', { class: 'num' }, r.cents == null ? 'not readable' : `${r.cents > 0 ? '+' : '\u2212'}${formatNumber(Math.abs(r.cents))}`)))),
     h('div', { class: 'row end' }, h('button', { onclick: () => { mapper = null; redraw(); } }, 'Cancel'),
       h('button', { class: 'primary', disabled: !ready, onclick: guard(async () => {
-        await store.update((d) => { d.presets[csv.headerSignature(head, m.account)] = { ...m.map }; });
+        await store.update((d) => { d.presets[csv.headerSignature(head, m.account)] = { ...m.map, name: m.file }; });
         const check = csv.checkBalances(preview);
         notices = check ? [[check.ok === check.total ? 'good' : 'warn', balanceText(check)]] : [];
         await stage(preview, m.file);
@@ -136,27 +137,61 @@ function balanceNote(rows) {
   return c && h('p', { class: `note ${c.ok === c.total ? 'good' : 'warn'}` }, balanceText(c));
 }
 
-async function payslipDialog(p = {}, source = 'Manual entry') {
+/** Payslip fields and their check, shared by the page form and the dialog. */
+function payslipFields(p = {}) {
   const input = (name, v) => h('input', { name, inputmode: 'decimal', value: toInput(v), required: true });
+  return [field('Pay date', h('input', { type: 'date', name: 'date', value: p.date ?? today(), required: true })),
+    field('Gross pay', input('gross', p.gross)), field('Deductions', input('deductions', p.deductions)), field('Net pay', input('net', p.net))];
+}
+function readPayslip(fd) {
+  const [gross, deductions, net] = ['gross', 'deductions', 'net'].map((k) => {
+    const a = parseAmount(fd.get(k));
+    if (!a || a.cents < 0) throw new Error(`Enter a valid amount for ${k}.`);
+    return a.cents;
+  });
+  if (!net) throw new Error('Net pay must be above zero.');
+  if (gross - deductions !== net) throw new Error(`Gross minus deductions is ${formatNumber(gross - deductions)}, not ${formatNumber(net)}. Correct one of them.`);
+  return { date: fd.get('date'), description: `Payslip ${fd.get('date').slice(0, 7)}`, cents: net, account: 'payslip', flags: [], payslip: { gross, deductions, net } };
+}
+const PAYSLIP_HINT = 'If the salary also appears in a bank statement within 10 days, it is counted once.';
+
+async function payslipDialog(p, source) {
   const row = await dialog({
-    title: 'Payslip', submit: 'Add to review',
+    title: 'Payslip', submit: 'Add to review', onSubmit: readPayslip,
     body: h('div', { class: 'stack' },
       p.net === null && h('p', { class: 'note warn' }, 'Some figures were not found. Fill them in from the payslip.'),
-      field('Pay date', h('input', { type: 'date', name: 'date', value: p.date ?? today(), required: true })),
-      field('Gross pay', input('gross', p.gross)), field('Deductions', input('deductions', p.deductions)), field('Net pay', input('net', p.net)),
-      h('p', { class: 'muted' }, 'If the salary also appears in a bank statement within 10 days, it is counted once.')),
-    onSubmit: (fd) => {
-      const [gross, deductions, net] = ['gross', 'deductions', 'net'].map((k) => {
-        const a = parseAmount(fd.get(k));
-        if (!a || a.cents < 0) throw new Error(`Enter a valid amount for ${k}.`);
-        return a.cents;
-      });
-      if (!net) throw new Error('Net pay must be above zero.');
-      if (gross - deductions !== net) throw new Error(`Gross minus deductions is ${formatNumber(gross - deductions)}, not ${formatNumber(net)}. Correct one of them.`);
-      return { date: fd.get('date'), description: `Payslip ${fd.get('date').slice(0, 7)}`, cents: net, account: 'payslip', flags: [], payslip: { gross, deductions, net } };
-    },
+      payslipFields(p), h('p', { class: 'muted' }, PAYSLIP_HINT)),
   });
   if (row) await stage([row], source);
+}
+
+function payslipCard(go) {
+  const error = h('p', { class: 'error', role: 'alert' });
+  const form = h('form', { onsubmit: guard(async (e) => {
+    e.preventDefault();
+    error.textContent = '';
+    let row;
+    try { row = readPayslip(new FormData(form)); } catch (err) { error.textContent = err.message; return; }
+    await stage([row], 'Manual entry');
+    go('import');
+  }) }, h('div', { class: 'form-grid' }, payslipFields()), error, h('p', { class: 'muted' }, PAYSLIP_HINT),
+  h('div', { class: 'row' }, h('button', { type: 'submit' }, 'Add payslip to review'),
+    h('button', { type: 'button', onclick: guard(async () => { await cashDialog(); go('import'); }) }, 'Cash or one-off entry')));
+  return card('Manual entry', form);
+}
+
+/** Mappings are saved per bank format and normally applied automatically. */
+function presetCard(data, go) {
+  const all = Object.entries(data.presets);
+  const names = all.map(([sig, m]) => [sig, m.name ?? sig.split('|').slice(1, 4).join(', ')]);
+  return card('Bank presets', all.length ? field('Saved column mappings', select([['', mapper ? 'Apply a preset to this file' : 'Open a CSV to apply one'], ...names], '', (sig) => {
+    if (!sig) return;
+    const { name, ...map } = data.presets[sig];
+    mapper.map = map;
+    mapper.fromPreset = true;
+    go('import');
+  }, { disabled: !mapper })) : null,
+  h('p', { class: 'muted' }, all.length ? 'A known bank format is recognised by its column headings, so you rarely need this.' : 'None yet. The first time you map a CSV, its layout is saved here and reused.'));
 }
 
 async function cashDialog() {
@@ -317,14 +352,14 @@ export function render({ data, go }) {
       if (files[0]) await handleFile(files[0], go);
     }) }, h('strong', null, 'Choose a CSV or PDF, or drop it here'), h('span', null, 'CSV is more reliable. The file is read on this device only.'));
   const types = [['bank', 'Bank statement'], ['card', 'Credit card statement'], ['payslip', 'Payslip']];
-  return h('div', { class: 'stack' }, h('h1', null, 'Import'),
-    card(null,
-      h('fieldset', { class: 'segments' }, h('legend', null, 'Document type'), types.map(([v, label]) => h('label', null,
-        h('input', { type: 'radio', name: 'doctype', value: v, checked: docType === v, onchange: () => { docType = v; } }), h('span', null, label)))),
-      pick, zone,
-      h('div', { class: 'row' }, h('span', { class: 'muted' }, 'Or enter by hand:'),
-        h('button', { onclick: guard(async () => { await payslipDialog(); go('import'); }) }, 'Payslip'),
-        h('button', { onclick: guard(async () => { await cashDialog(); go('import'); }) }, 'Cash or one-off'))),
-    mapper && mapperView(go),
-    data.draft.length > 0 && stagingView(data, go));
+  const review = [mapper && mapperView(go), data.draft.length > 0 && stagingView(data, go)].filter(Boolean);
+  return h('div', { class: 'stack' }, h('h1', null, 'Import'), h('div', { class: 'cols import' },
+    h('div', { class: 'col' },
+      card(null,
+        h('fieldset', { class: 'segments' }, h('legend', null, 'Document type'), types.map(([v, label]) => h('label', null,
+          h('input', { type: 'radio', name: 'doctype', value: v, checked: docType === v, onchange: () => { docType = v; } }), h('span', null, label)))),
+        pick, zone),
+      presetCard(data, go), payslipCard(go)),
+    h('div', { class: 'col review' }, review.length ? review
+      : h('section', { class: 'card empty only-wide' }, icon('import'), h('h2', null, 'Nothing to review'), h('p', { class: 'muted' }, 'Rows from a file or manual entry appear here for checking before they reach the ledger.')))));
 }

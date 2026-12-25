@@ -1,12 +1,12 @@
 // Offline shell + egress guard. The two generated blocks below are written by
 // `npm run stamp`. Do not edit them by hand.
-const VERSION = '1c43ea3d348e';
+const VERSION = 'e8fd6b49ab54';
 const ASSETS = {
-  'css/app.css': 'sha256-8eJd6KQ7XSsjdXNXHy4ZtcXyVUfgfJVkZPrh+SuB3Co=',
+  'css/app.css': 'sha256-MSmmG7BXiduml+NjJqBuqffqL60SV18SoQVXieOWG1U=',
   'icons/icon-192.png': 'sha256-RjSd/zkEL2QJ0oxJog7X5rinWkNrQfJZzHPPLpFg+KM=',
   'icons/icon-512.png': 'sha256-lNJlM0cO7lk6j9xYIb7fqErb9nEludCkpkOljJOZV38=',
   'index.html': 'sha256-cshDFqg0B7eUDkvDKj4W6n4EYUo53YRHt2C68rEShhU=',
-  'js/app.js': 'sha256-aWu8U3+hYGfU/OpuFM0Vs5KI7EvStADbELgSKnWOpzk=',
+  'js/app.js': 'sha256-dnj3WR87lvj2c3qmzRstMbBhAUdf6jjuY8MijBipW1o=',
   'js/core/crypto.js': 'sha256-rInb8swV19jydcOi0n4I+MjBJDaabWY/Hq1waNxRAoY=',
   'js/core/csv.js': 'sha256-xPxgY+avZJuagRrvPW+B5SGwsU+7fIGiKr9TjvPhyMY=',
   'js/core/dates.js': 'sha256-PDnALRXh58xq9IRCdrHmGSBcQRcrBBZRFnE9Zu7/+TI=',
@@ -21,13 +21,13 @@ const ASSETS = {
   'js/store.js': 'sha256-3vhk4T27hUsLoh42T1hE/Sy1pcJHq554xuvVsO+E7nY=',
   'js/ui/categories.js': 'sha256-bVDnLKYqauu5ySSeR0SO29vGxbxN/Saeiafc/Iim6To=',
   'js/ui/charts.js': 'sha256-TZYoOXjwdswKVB3FPyejGnBLy0aZIj3qoq8Nd3GPo+E=',
-  'js/ui/dashboard.js': 'sha256-7eS82H0/xRee8MCT/wQQ+Te7Jc+xRwEipphcyTS251M=',
+  'js/ui/dashboard.js': 'sha256-mYoshHzH9EBN8lUKXTIwtCEqHglVnqBGMT/2hE/CjX4=',
   'js/ui/dom.js': 'sha256-K8tLF3ilcE6AEY6I+un7qqqqd2QkE+u0hgyWJvoAqs8=',
-  'js/ui/future.js': 'sha256-hO+XAy0m/Ytf8RE5BOdvVrwrX6A6i/f1SSPFhBQAS44=',
+  'js/ui/future.js': 'sha256-CoERaYJpWl5OACZfflN31QA7tW1YdszrYBouprAsUL4=',
   'js/ui/icons.js': 'sha256-WtXtguaHo5rFJv0Fvie6DHkpeU5CRSJyoLcaCirouXM=',
-  'js/ui/import.js': 'sha256-Dh7jvt1Yb/YNjTi1JKPcttWZzHWUKUgfqLDUGTVXeiM=',
-  'js/ui/ledger.js': 'sha256-TQ8n2SxlCLXQ5e21NTiqdDlfqAwkoF1HgNKRN4RBcUo=',
-  'js/ui/settings.js': 'sha256-aRp+5NOzTBck9F4yVK7RkBcfbfHqMGAb3e74qooj9wg=',
+  'js/ui/import.js': 'sha256-wxoZSOhOo322KDM+sDQjP+m2dESgSGaFvHG+vrEtIA0=',
+  'js/ui/ledger.js': 'sha256-TuUaow+uRpJqsFGojAs3e51uAKKjzmho6iPhFTnEWAA=',
+  'js/ui/settings.js': 'sha256-dT/LHxFTIE66lxtR0OuuTIlzz8ulzDVwcFFoRda7glA=',
   'manifest.json': 'sha256-REvEnmMxOAJ147vO68fsk+BXFnvwu0reAxZZOpYI7IM=',
   'vendor/pdfjs/pdf.min.mjs': 'sha256-UirSyDvIoAEOfwzGDQiSt3yNK/LJcC3BIogxHZQnD0I=',
   'vendor/pdfjs/pdf.worker.min.mjs': 'sha256-tMg1Pe0NiNLiAJV0op604MP/fpQuzfUe9fcVZqlmfzE=',

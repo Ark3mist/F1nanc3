@@ -65,6 +65,14 @@ tests/             unit tests and e2e/smoke.mjs
 - **Card PDFs** use the purchase date, not the posting date.
 - **CSV balance check:** if the file has a running balance, every row is checked against it. This catches swapped signs and missing rows.
 
+## Layouts
+
+| Width | Navigation | Notes |
+|---|---|---|
+| under 768px | Notched bottom bar | Ledger rows open an edit sheet when tapped |
+| 768 to 1023px | Floating dock | Two-column summary |
+| 1024px and up | Fixed left sidebar | `Alt+L` locks, `Alt+1` to `Alt+5` switch view |
+
 ## Security
 
 | Layer | What it does |
