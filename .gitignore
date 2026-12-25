@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+*.log
+# Never commit real financial data. Only the generated dummies are allowed.
+*vault*.json
+*.csv
+*.pdf
+*.xls
+*.xlsx
+!sample_data/dummy_*
+!tests/fixtures/dummy_*

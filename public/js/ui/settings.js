@@ -1,0 +1,113 @@
+import { h, card, select, table, num, td, field, dialog, confirmDialog, toast, guard } from './dom.js';
+import { CATEGORIES, NON_SPEND, BUILTIN_RULES, recategorise } from '../core/rules.js';
+import { MIN_PASSPHRASE } from '../core/crypto.js';
+import { ruleDialog } from './ledger.js';
+import * as store from '../store.js';
+
+const pw = (name, auto) => h('input', { type: 'password', name, autocomplete: auto, required: true });
+
+export async function exportBackup() {
+  const env = await store.exportVault();
+  const name = `f1nanc3-vault-${new Date().toISOString().slice(0, 10)}.json`;
+  const file = new File([JSON.stringify(env)], name, { type: 'application/json' });
+  // Installed iOS apps handle downloads poorly; the share sheet offers "Save to Files".
+  if (navigator.standalone && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') throw e; toast('Backup was not saved.', 'error'); }
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  h('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  toast('Encrypted backup exported. Keep it somewhere other than this device.');
+}
+
+/** Works from the lock screen too, so a new device can be set up from a backup. */
+export async function importBackup(currentCount) {
+  const found = await dialog({
+    title: 'Restore encrypted backup', submit: 'Check backup',
+    body: h('div', { class: 'stack' }, field('Vault file', h('input', { type: 'file', name: 'file', accept: '.json,application/json', required: true })),
+      field('Passphrase of that backup', pw('pass', 'current-password'), 'The one in use when the backup was made.')),
+    onSubmit: async (fd) => store.inspectBackup(await fd.get('file').text(), fd.get('pass')),
+  });
+  if (!found) return false;
+  const now = currentCount == null ? 'any vault on this device' : `the current vault (${currentCount} transactions)`;
+  const when = new Date(found.env.savedAt).toLocaleString();
+  if (!await confirmDialog('Replace the vault?', `The backup from ${when} holds ${found.count} transactions. It will replace ${now}. This cannot be undone.`, 'Replace')) return false;
+  await store.restore(found);
+  toast('Backup restored.');
+  return true;
+}
+
+export async function wipeDevice() {
+  const ok = await dialog({
+    title: 'Wipe device data', submit: 'Wipe', danger: true,
+    body: h('div', { class: 'stack' }, h('p', null, 'Deletes the vault from this browser. Without an exported backup, everything is gone.'),
+      field('Type WIPE to confirm', h('input', { name: 'c', autocomplete: 'off', required: true }))),
+    onSubmit: (fd) => { if (fd.get('c').trim() !== 'WIPE') throw new Error('Type WIPE in capitals.'); return true; },
+  });
+  if (!ok) return;
+  await store.wipe();
+  location.reload();
+}
+
+export function render({ data, go }) {
+  const again = () => go('settings');
+  const persisted = h('span', null, 'checking');
+  navigator.storage?.persisted?.().then((p) => {
+    persisted.textContent = p ? 'Protected: the browser will not evict it automatically.' : 'Not protected: the browser may delete it under storage pressure. Install the app and keep backups.';
+  });
+  const last = data.settings.lastExport;
+  return h('div', { class: 'stack' }, h('h1', null, 'Vault & Rules'),
+    card('Backup', h('p', null, `Last export: ${last ? new Date(last).toLocaleString() : 'never'}.`), h('p', { class: 'muted' }, 'Browser storage: ', persisted),
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: guard(async () => { await exportBackup(); again(); }) }, 'Export encrypted backup'),
+        h('button', { onclick: guard(async () => { if (await importBackup(data.transactions.length)) again(); }) }, 'Restore backup'))),
+    card('Your rules', h('p', { class: 'muted' }, 'Your rules always beat the built-in ones. The longest match wins.'),
+      data.rules.length ? table(['Description contains', 'Category', ''], data.rules.map((r) => h('tr', null, td(r.pattern), td(r.category), td(h('div', { class: 'row' },
+        h('button', { onclick: guard(async () => { if (await ruleDialog({ rule: r })) again(); }) }, 'Edit'),
+        h('button', { onclick: guard(async () => {
+          await store.update((d) => { d.rules = d.rules.filter((x) => x.id !== r.id); d.transactions = recategorise(d.transactions, d.rules).transactions; });
+          again();
+        }) }, 'Delete')))))) : h('p', null, 'None yet.'),
+      h('div', { class: 'row' }, h('button', { onclick: guard(async () => { if (await ruleDialog()) again(); }) }, 'Add rule'),
+        h('button', { onclick: guard(async () => {
+          const n = await store.update((d) => { const r = recategorise(d.transactions, d.rules); d.transactions = r.transactions; return r.changed; });
+          toast(`${n} transactions recategorised.`);
+        }) }, 'Re-run all rules')),
+      h('details', null, h('summary', null, `Built-in keywords (${BUILTIN_RULES.length})`),
+        CATEGORIES.map((c) => { const w = BUILTIN_RULES.filter((r) => r.category === c); return w.length > 0 && h('p', null, h('strong', null, `${c}: `), [...new Set(w.map((r) => r.pattern))].join(', ')); }))),
+    card('Preferences', h('div', { class: 'form-grid' },
+      field('Currency symbol', h('input', { value: data.settings.currency, maxlength: 5, onchange: guard(async (e) => {
+        const v = e.target.value.trim() || 'MYR';
+        await store.update((d) => { d.settings.currency = v; });
+        again();
+      }) }), 'Label only. Amounts are not converted.')),
+    h('fieldset', { class: 'checks' }, h('legend', null, 'Discretionary categories, used for cut targets'),
+      CATEGORIES.filter((c) => !NON_SPEND.has(c)).map((c) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: data.settings.discretionary.includes(c), onchange: guard((e) => store.update((d) => {
+        const s = new Set(d.settings.discretionary);
+        if (e.target.checked) s.add(c); else s.delete(c);
+        d.settings.discretionary = [...s];
+      })) }), c)))),
+    data.batches.length > 0 && card('Import history', table(['File', 'Imported', { label: 'Rows', num: 1 }, ''], [...data.batches].reverse().map((b) => {
+      const live = data.transactions.filter((t) => t.batch === b.id).length;
+      return h('tr', null, td(b.name), td(new Date(b.at).toLocaleString()), num(live), td(h('button', { onclick: guard(async () => {
+        if (!await confirmDialog('Undo this import?', `Removes ${live} transactions that came from ${b.name}.`, 'Undo import')) return;
+        await store.update((d) => { d.transactions = d.transactions.filter((t) => t.batch !== b.id); d.batches = d.batches.filter((x) => x.id !== b.id); });
+        again();
+      }) }, 'Undo')));
+    }))),
+    card('Passphrase', h('button', { onclick: guard(async () => {
+      const ok = await dialog({
+        title: 'Change passphrase', submit: 'Change',
+        body: h('div', { class: 'stack' }, field('Current passphrase', pw('old', 'current-password')),
+          field('New passphrase', pw('a', 'new-password'), `At least ${MIN_PASSPHRASE} characters.`), field('Repeat new passphrase', pw('b', 'new-password')),
+          h('p', { class: 'muted' }, 'Older backup files still open with the old passphrase. If it was exposed, delete them.')),
+        onSubmit: async (fd) => {
+          if (fd.get('a') !== fd.get('b')) throw new Error('The new passphrases do not match.');
+          await store.changePassphrase(fd.get('old'), fd.get('a'));
+          return true;
+        },
+      });
+      if (ok) toast('Passphrase changed. Export a new backup now.');
+    }) }, 'Change passphrase')),
+    card('Danger zone', h('button', { class: 'danger', onclick: guard(wipeDevice) }, 'Wipe device data')));
+}

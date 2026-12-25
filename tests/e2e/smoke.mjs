@@ -1,0 +1,238 @@
+// Browser end-to-end test. Needs Playwright with Chromium (not a project
+// dependency): npm i -g playwright && npx playwright install chromium
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { serve, BASE } from '../../scripts/serve.mjs';
+
+const require = createRequire(import.meta.url);
+let playwright;
+try { playwright = require('playwright'); } catch { playwright = require(`${execSync('npm root -g').toString().trim()}/playwright`); }
+
+const sample = (n) => fileURLToPath(new URL(`../../sample_data/${n}`, import.meta.url));
+const shots = process.env.SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+const PASS = 'correct horse battery staple';
+const step = async (name, fn) => { await fn(); console.log(`ok - ${name}`); };
+
+const server = await serve(0);
+const origin = `http://localhost:${server.address().port}`;
+const browser = await playwright.chromium.launch();
+const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1200, height: 900 } });
+const page = await context.newPage();
+const problems = [];
+const foreign = [];
+page.on('pageerror', (e) => problems.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+context.on('request', (r) => { if (!/^(blob|data):/.test(r.url()) && !r.url().startsWith(origin)) foreign.push(r.url()); });
+const shot = async (n) => { if (shots) await page.screenshot({ path: `${shots}/${n}.png`, fullPage: true }); };
+const tab = (n) => page.locator('nav').getByRole('button', { name: n }).click();
+const unlock = async (p = PASS) => { await page.getByLabel('Passphrase').fill(p); await page.getByRole('button', { name: 'Unlock' }).click(); };
+const importFile = async (type, name) => { await tab('Import'); await page.locator('.segments').getByText(type, { exact: true }).click(); await page.setInputFiles('#file', sample(name)); };
+const committed = async (n) => page.getByText(`${n} transaction${n === 1 ? '' : 's'} committed.`).waitFor();
+
+try {
+  await step('create vault', async () => {
+    await page.goto(origin + BASE);
+    await page.getByLabel('Passphrase', { exact: false }).first().fill(PASS);
+    await page.getByLabel('Repeat passphrase').fill(PASS);
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Create vault' }).click();
+    await page.getByText('No data yet').waitFor();
+    await page.evaluate(() => navigator.serviceWorker.ready);
+  });
+
+  await step('everything below works with the network off', async () => {
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await context.setOffline(true);
+    server.closeAllConnections();
+    await new Promise((r) => { server.close(r); });
+    await page.reload();
+    await unlock();
+    await page.getByText('No data yet').waitFor();
+  });
+
+  await step('bank CSV: mapping, balance check, commit', async () => {
+    await importFile('Bank statement', 'dummy_bank.csv');
+    await page.getByText('all 54 balance steps reconcile').waitFor();
+    await shot('1-mapper');
+    await page.getByRole('button', { name: 'Review 55 rows' }).click();
+    await shot('2-staging');
+    await page.getByRole('button', { name: 'Commit 55 to Ledger' }).click();
+    await committed(55);
+  });
+
+  await step('dashboard warns when the card statement is missing', async () => {
+    await page.getByText('Expenses are understated').waitFor();
+  });
+
+  await step('card CSV commits; re-import is rejected as duplicates', async () => {
+    await importFile('Credit card statement', 'dummy_cc_statement.csv');
+    await page.getByRole('button', { name: 'Review 71 rows' }).click();
+    await page.getByRole('button', { name: 'Commit 71 to Ledger' }).click();
+    await committed(71);
+    await importFile('Credit card statement', 'dummy_cc_statement.csv');
+    await page.getByText('Your saved mapping').waitFor();
+    await page.getByRole('button', { name: 'Review 71 rows' }).click();
+    await page.getByText('71 duplicates').waitFor();
+    assert.ok(await page.getByRole('button', { name: 'Commit 0 to Ledger' }).isDisabled());
+    await page.getByRole('button', { name: 'Discard' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Discard' }).click();
+  });
+
+  await step('payslip PDF is matched to the salary credit, not double counted', async () => {
+    await importFile('Payslip', 'dummy_payslip.pdf');
+    await page.getByRole('dialog').getByRole('button', { name: 'Add to review' }).click();
+    await page.getByRole('button', { name: 'Commit 1 to Ledger' }).click();
+    await committed(1);
+    assert.match(await page.locator('.tile').first().innerText(), /MYR 8,500\.00/);
+    await shot('3-dashboard');
+  });
+
+  await step('locked PDF: wrong password, then right; staged draft survives a lock', async () => {
+    await importFile('Bank statement', 'dummy_bank_locked.pdf');
+    await page.getByLabel('PDF password').fill('wrong');
+    await page.getByRole('button', { name: 'Open' }).click();
+    await page.getByText('Wrong password.').waitFor();
+    await page.getByLabel('PDF password').fill('dummy123');
+    await page.getByRole('button', { name: 'Open' }).click();
+    await page.getByText('4 of 4 rows selected').waitFor();
+    await page.getByRole('button', { name: 'Lock', exact: true }).click();
+    await unlock('not the right passphrase');
+    await page.getByText('Wrong passphrase').waitFor();
+    await unlock();
+    await tab('Import');
+    await page.getByText('4 of 4 rows selected').waitFor();
+    await page.getByRole('button', { name: 'Discard' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Discard' }).click();
+  });
+
+  await step('rule from a ledger row applies retroactively', async () => {
+    await tab('Ledger');
+    await page.getByLabel('Search').fill('XQZ');
+    await page.getByRole('button', { name: 'XQZ TRADING 4471' }).first().click();
+    await page.getByText('Matches 4 of 127').waitFor();
+    await page.getByRole('dialog').getByLabel('Category').selectOption('Shopping');
+    await page.getByRole('button', { name: 'Save and apply' }).click();
+    await page.getByText('4 transactions recategorised').waitFor();
+    await page.getByLabel('Search').fill('');
+    await shot('4-ledger');
+  });
+
+  await step('data at rest is ciphertext', async () => {
+    const raw = await page.evaluate(() => new Promise((res) => {
+      const r = indexedDB.open('f1nanc3');
+      r.onsuccess = () => { const g = r.result.transaction('vault').objectStore('vault').getAll(); g.onsuccess = () => { r.result.close(); res(JSON.stringify(g.result)); }; };
+    }));
+    assert.ok(raw.length > 10000);
+    assert.doesNotMatch(raw, /NETFLIX|SALARY|Groceries/);
+    assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  });
+
+  await step('CSP and service worker block egress', async () => {
+    await context.setOffline(false);
+    const before = problems.length;
+    const out = await page.evaluate(async () => {
+      const t = async (f) => { try { await f(); return 'sent'; } catch { return 'blocked'; } };
+      const img = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = ok; i.onerror = no; i.src = src; });
+      return [await t(() => fetch('https://example.com/')), await t(() => fetch('./manifest.json')), await t(() => img('https://example.com/x.png')),
+        await t(() => new Promise((ok, no) => {
+          // Only a CSP violation event counts as blocked, not a network failure.
+          addEventListener('securitypolicyviolation', no, { once: true });
+          setTimeout(ok, 1000);
+          new WebSocket('wss://example.com');
+        }))];
+    });
+    assert.deepEqual(out, ['blocked', 'blocked', 'blocked', 'blocked']);
+    problems.length = before;
+    foreign.length = 0; // attempts made by this step, all refused before the network
+  });
+
+  let backup;
+  await step('export, wipe, restore', async () => {
+    await tab('Vault & Rules');
+    await shot('5-settings');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export encrypted backup' }).click()]);
+    backup = await dl.path();
+    assert.doesNotMatch(readFileSync(backup, 'utf8'), /NETFLIX/);
+    await page.getByRole('button', { name: 'Wipe device data' }).click();
+    await page.getByLabel('Type WIPE').fill('WIPE');
+    await page.getByRole('button', { name: 'Wipe', exact: true }).click();
+    await page.getByRole('button', { name: 'Create vault' }).waitFor();
+    await page.getByRole('button', { name: 'Restore from backup' }).click();
+    await page.getByLabel('Vault file').setInputFiles({ name: 'v.json', mimeType: 'application/json', buffer: readFileSync(backup) });
+    await page.getByLabel('Passphrase of that backup').fill(PASS);
+    await page.getByRole('button', { name: 'Check backup' }).click();
+    await page.getByRole('button', { name: 'Replace' }).click();
+    await page.getByText('Where to cut').waitFor();
+  });
+
+  await step('second tab cannot overwrite newer data', async () => {
+    const other = await context.newPage();
+    await other.goto(origin + BASE);
+    await other.getByLabel('Passphrase').fill(PASS);
+    await other.getByRole('button', { name: 'Unlock' }).click();
+    await other.locator('nav').getByRole('button', { name: 'Vault & Rules' }).click();
+    await other.getByLabel('Currency symbol').fill('SGD');
+    await other.getByLabel('Currency symbol').press('Tab');
+    await other.getByText('Preferences').waitFor();
+    await other.waitForTimeout(500);
+    await tab('Vault & Rules');
+    await page.getByLabel('Currency symbol').fill('USD');
+    await page.getByLabel('Currency symbol').press('Tab');
+    await page.getByText('changed in another tab').waitFor();
+    await page.getByRole('button', { name: 'Lock', exact: true }).click();
+    await other.getByRole('button', { name: 'Unlock' }).waitFor(); // lock spreads to every tab
+    await other.close();
+    await unlock();
+    await page.getByText('SGD', { exact: false }).first().waitFor();
+  });
+
+  await step('change passphrase', async () => {
+    await tab('Vault & Rules');
+    await page.getByRole('button', { name: 'Change passphrase' }).click();
+    await page.getByLabel('Current passphrase').fill(PASS);
+    await page.getByLabel('New passphrase', { exact: false }).first().fill('another long passphrase');
+    await page.getByLabel('Repeat new passphrase').fill('another long passphrase');
+    await page.getByRole('button', { name: 'Change', exact: true }).click();
+    await page.getByText('Passphrase changed').waitFor();
+    await page.getByRole('button', { name: 'Lock', exact: true }).click();
+    await unlock();
+    await page.getByText('Wrong passphrase').waitFor();
+    await unlock('another long passphrase');
+    await page.locator('nav').waitFor();
+  });
+
+  await step('phone layout has no sideways scroll', async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const t of ['Import', 'Ledger', 'Vault & Rules', 'Dashboard']) {
+      await tab(t);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, t);
+    }
+    await shot('6-phone');
+  });
+
+  await step('auto-lock after 15 idle minutes, not before', async () => {
+    await page.clock.install();
+    await page.reload();
+    await unlock('another long passphrase');
+    await page.locator('nav').waitFor();
+    await page.clock.fastForward('14:30');
+    assert.ok(await page.locator('nav').isVisible());
+    await page.clock.fastForward('00:40');
+    await page.getByRole('button', { name: 'Unlock' }).waitFor();
+  });
+
+  assert.deepEqual(foreign, [], 'no off-origin requests');
+  assert.deepEqual(problems, [], 'no page errors or CSP violations');
+  console.log('ok - no off-origin requests, page errors or CSP violations');
+} catch (e) {
+  if (shots) await page.screenshot({ path: `${shots}/failure.png` });
+  console.error('FAILED', e, problems);
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+  server.close();
+}

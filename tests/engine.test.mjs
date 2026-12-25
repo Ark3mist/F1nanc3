@@ -1,0 +1,115 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as csv from '../public/js/core/csv.js';
+import { categorise, recategorise, suggestPattern, CATEGORIES, DEBT, INCOME, TRANSFERS, UNCATEGORIZED } from '../public/js/core/rules.js';
+import { detectRecurring, installmentProgress, merchantKey } from '../public/js/core/recurring.js';
+import { analyse, monthSummary, spikes, cutTargets } from '../public/js/core/insights.js';
+
+let id = 0;
+const tx = (date, description, cents, extra = {}) => {
+  const t = { id: `t${id++}`, date, description, cents, account: 'bank', ...extra };
+  return { ...t, ...(t.category ? {} : categorise(t)) };
+};
+function ledger() {
+  const read = (name, account) => {
+    const { rows } = csv.parseCsv(readFileSync(new URL(`../sample_data/${name}`, import.meta.url), 'utf8'));
+    const h = csv.detectHeaderRow(rows);
+    return csv.applyMapping(rows.slice(h + 1), csv.guessMapping(rows[h], account), account);
+  };
+  return [...read('dummy_bank.csv', 'bank'), ...read('dummy_cc_statement.csv', 'card')]
+    .map((r) => tx(r.date, r.description, r.cents, { account: r.account }));
+}
+const settings = { discretionary: ['Dining & Food', 'Shopping', 'Transport & Fuel'] };
+
+test('built-in rules', () => {
+  const cases = [
+    ['JAYA GROCER BANGSAR', -1, 'bank', 'Groceries'], ['GRAB PAYLATER INST', -1, 'bank', DEBT],
+    ['GRABFOOD KL', -1, 'card', 'Dining & Food'], ['GRAB*RIDE 123', -1, 'card', 'Transport & Fuel'],
+    ['TNB BILL', -1, 'bank', 'Recurring / Subscriptions'], ['MALAIAN TRADING', -1, 'card', UNCATEGORIZED],
+    ['PAYMENT RECEIVED - THANK YOU', 1, 'card', TRANSFERS], ['CREDIT CARD PAYMENT 55', -1, 'bank', TRANSFERS],
+    ['HARVEY NORMAN INSTALMENT 03/12', -1, 'card', DEBT], ['DUITNOW TRANSFER RESTORAN ALI', -1, 'bank', 'Dining & Food'],
+    ['DUITNOW TRANSFER ALI', -1, 'bank', TRANSFERS], ['LATE PAYMENT CHARGE', -1, 'card', DEBT], ['RETAIL INTEREST CHARGES', -1, 'card', DEBT],
+    ['SALARY ACME', 1, 'bank', INCOME], ['INTEREST CREDIT', 1, 'bank', INCOME], ['H&M PAVILION', -1, 'card', 'Shopping'],
+  ];
+  for (const [d, sign, account, want] of cases) assert.equal(categorise({ description: d, cents: sign * 100, account }).category, want, d);
+  assert.equal(CATEGORIES.length, 10);
+});
+
+test('user rules win, apply retroactively, and respect manual edits', () => {
+  const rules = [{ id: 'r', pattern: 'xqz', category: 'Shopping' }, { id: 's', pattern: 'NETFLIX', category: 'Dining & Food' }];
+  const txs = [tx('2026-01-01', 'XQZ TRADING 1', -100), tx('2026-01-02', 'NETFLIX', -100),
+    tx('2026-01-03', 'XQZ TRADING 2', -100, { category: 'Healthcare', catSource: 'manual' })];
+  const { transactions, changed } = recategorise(txs, rules);
+  assert.deepEqual(transactions.map((t) => t.category), ['Shopping', 'Dining & Food', 'Healthcare']);
+  assert.equal(changed, 2);
+  assert.equal(recategorise(transactions, []).transactions[0].category, UNCATEGORIZED);
+  assert.equal(suggestPattern('JAYA GROCER BANGSAR 0231 KL'), 'JAYA GROCER BANGSAR');
+});
+
+test('recurring detector on the sample ledger: no misses, no false alarms', () => {
+  const found = detectRecurring(ledger()).filter((r) => r.active);
+  const names = found.map((r) => r.name).sort();
+  assert.deepEqual(names, ['ANYTIME FITNESS TTDI', 'GREAT EASTERN TAKAFUL', 'HARVEY NORMAN INSTALMENT', 'HOUSING LOAN REPAYMENT',
+    'NETFLIX.COM', 'SPOTIFY STOCKHOLM', 'TNB BILL PAYMENT', 'UNIFI HOME BILL']);
+  assert.equal(found.find((r) => r.name === 'NETFLIX.COM').annual, 5490 * 12);
+  const plan = found.find((r) => /HARVEY/.test(r.name));
+  assert.deepEqual(plan.plan, { paid: 7, total: 12, left: 5 });
+  assert.equal(plan.outstanding, 5 * 24900);
+  assert.equal(plan.annual, 5 * 24900);
+});
+
+test('recurring detector edge cases', () => {
+  const r = (...x) => detectRecurring(x.map(([d, n, c]) => tx(d, n, c)));
+  assert.equal(r(['2026-01-05', 'GYMX', -5000]).length, 0);
+  assert.equal(r(['2026-01-05', 'GYMX', -5000], ['2026-01-20', 'GYMX', -5000]).length, 0, 'same month');
+  assert.equal(r(['2026-01-05', 'GYMX', -5000], ['2026-02-05', 'GYMX', -5000]).length, 1);
+  assert.equal(r(['2026-01-05', 'GYMX', -5000], ['2026-02-05', 'GYMX', -19000]).length, 0, 'amount differs');
+  assert.equal(r(...['03', '10', '17', '24', '31'].map((d) => [`2026-01-${d}`, 'JAYA GROCER', -12000]),
+    ...['07', '14', '21'].map((d) => [`2026-02-${d}`, 'JAYA GROCER', -12100])).length, 0, 'weekly shop');
+  const two = r(...[1, 2, 3].flatMap((m) => [[`2026-0${m}-04`, 'APPLE.COM/BILL', -390], [`2026-0${m}-19`, 'APPLE.COM/BILL', -4490]]));
+  assert.deepEqual(two.map((x) => x.typical).sort((a, b) => a - b), [390, 4490], 'two plans, one merchant');
+  const lapsed = detectRecurring([tx('2026-01-05', 'GYMX', -5000), tx('2026-02-05', 'GYMX', -5000), tx('2026-08-01', 'OTHER', -100)]);
+  assert.equal(lapsed[0].active, false);
+  assert.equal(installmentProgress('SHOP 03/12'), null);
+  assert.equal(merchantKey('NETFLIX.COM 88231'), 'NETFLIX.COM');
+});
+
+test('no double counting: payslip vs salary credit, card bill vs purchases', () => {
+  const txs = [
+    tx('2026-11-25', 'Payslip', 850000, { payslip: { gross: 1080000, deductions: 230000, net: 850000 } }),
+    tx('2026-11-27', 'SALARY ACME', 850000), tx('2026-11-28', 'CREDIT CARD PAYMENT', -30000),
+    tx('2026-11-05', 'SHOPEE', -30000, { account: 'card' }), tx('2026-11-06', 'SHOPEE REFUND', 5000, { account: 'card' }),
+    tx('2026-11-07', 'MYSTERY CREDIT', 9900),
+  ];
+  const s = monthSummary(txs, '2026-11');
+  assert.deepEqual([s.income, s.expense, s.net, s.unclassifiedIn], [850000, 25000, 825000, 9900]);
+  assert.equal(s.savingsRate, 825000 / 850000);
+  assert.equal(monthSummary(txs.slice(1), '2026-11').income, 850000);
+});
+
+test('spikes need three real months and more than 20%', () => {
+  const m = (month, c) => tx(`2026-${month}-10`, 'KFC', -c);
+  const base = [m('01', 10000), m('02', 10000), m('03', 10000)];
+  assert.equal(spikes([...base, m('04', 12000)], '2026-04').items.length, 0);
+  assert.equal(spikes([...base, m('04', 12001)], '2026-04').items.length, 1);
+  assert.equal(spikes(base, '2026-03').ready, false);
+  assert.equal(spikes([base[0], base[2], m('04', 90000)], '2026-04').ready, false);
+});
+
+test('cut targets: exact arithmetic', () => {
+  const txs = [tx('2026-01-10', 'KFC', -10000), tx('2026-02-10', 'KFC', -20000), tx('2026-02-11', 'SHOPEE', -4000)];
+  const { months, items } = cutTargets(txs, '2026-02', settings.discretionary);
+  assert.equal(months, 2);
+  assert.deepEqual(items[0], { category: 'Dining & Food', total: 30000, monthly: 15000,
+    cut15: { monthly: 2250, annual: 27000 }, cut25: { monthly: 3750, annual: 45000 } });
+});
+
+test('full analysis of November sample data', () => {
+  const a = analyse(ledger(), '2026-11', settings);
+  assert.equal(a.summary.income, 850000);
+  assert.deepEqual(a.spikes.items.map((s) => s.category), ['Dining & Food', 'Shopping', 'Healthcare']);
+  assert.equal(a.summary.debt, 165000 + 24900);
+  assert.equal(a.outstanding, 5 * 24900);
+  assert.equal(analyse(ledger(), '2026-10', settings).penalties.length, 2);
+});
