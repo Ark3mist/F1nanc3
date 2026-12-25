@@ -1,6 +1,7 @@
 import { h, card, select, table, num, td, field, dialog, confirmDialog, toast, guard } from './dom.js';
 import { CATEGORIES, NON_SPEND, BUILTIN_RULES, recategorise } from '../core/rules.js';
 import { MIN_PASSPHRASE } from '../core/crypto.js';
+import { label } from './categories.js';
 import { ruleDialog } from './ledger.js';
 import * as store from '../store.js';
 
@@ -62,7 +63,7 @@ export function render({ data, go }) {
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: guard(async () => { await exportBackup(); again(); }) }, 'Export encrypted backup'),
         h('button', { onclick: guard(async () => { if (await importBackup(data.transactions.length)) again(); }) }, 'Restore backup'))),
     card('Your rules', h('p', { class: 'muted' }, 'Your rules always beat the built-in ones. The longest match wins.'),
-      data.rules.length ? table(['Description contains', 'Category', ''], data.rules.map((r) => h('tr', null, td(r.pattern), td(r.category), td(h('div', { class: 'row' },
+      data.rules.length ? table(['Description contains', 'Category', ''], data.rules.map((r) => h('tr', null, td(r.pattern), td(label(r.category)), td(h('div', { class: 'row' },
         h('button', { onclick: guard(async () => { if (await ruleDialog({ rule: r })) again(); }) }, 'Edit'),
         h('button', { onclick: guard(async () => {
           await store.update((d) => { d.rules = d.rules.filter((x) => x.id !== r.id); d.transactions = recategorise(d.transactions, d.rules).transactions; });
@@ -74,7 +75,7 @@ export function render({ data, go }) {
           toast(`${n} transactions recategorised.`);
         }) }, 'Re-run all rules')),
       h('details', null, h('summary', null, `Built-in keywords (${BUILTIN_RULES.length})`),
-        CATEGORIES.map((c) => { const w = BUILTIN_RULES.filter((r) => r.category === c); return w.length > 0 && h('p', null, h('strong', null, `${c}: `), [...new Set(w.map((r) => r.pattern))].join(', ')); }))),
+        CATEGORIES.map((c) => { const w = BUILTIN_RULES.filter((r) => r.category === c); return w.length > 0 && h('p', null, h('strong', null, `${label(c)}: `), [...new Set(w.map((r) => r.pattern))].join(', ')); }))),
     card('Preferences', h('div', { class: 'form-grid' },
       field('Currency symbol', h('input', { value: data.settings.currency, maxlength: 5, onchange: guard(async (e) => {
         const v = e.target.value.trim() || 'MYR';
@@ -86,7 +87,7 @@ export function render({ data, go }) {
         const s = new Set(d.settings.discretionary);
         if (e.target.checked) s.add(c); else s.delete(c);
         d.settings.discretionary = [...s];
-      })) }), c)))),
+      })) }), label(c))))),
     data.batches.length > 0 && card('Import history', table(['File', 'Imported', { label: 'Rows', num: 1 }, ''], [...data.batches].reverse().map((b) => {
       const live = data.transactions.filter((t) => t.batch === b.id).length;
       return h('tr', null, td(b.name), td(new Date(b.at).toLocaleString()), num(live), td(h('button', { onclick: guard(async () => {
@@ -95,7 +96,7 @@ export function render({ data, go }) {
         again();
       }) }, 'Undo')));
     }))),
-    card('Passphrase', h('button', { onclick: guard(async () => {
+    card('Passphrase', h('div', { class: 'row' }, h('button', { onclick: () => store.lock() }, 'Lock vault now'), h('button', { onclick: guard(async () => {
       const ok = await dialog({
         title: 'Change passphrase', submit: 'Change',
         body: h('div', { class: 'stack' }, field('Current passphrase', pw('old', 'current-password')),
@@ -108,6 +109,6 @@ export function render({ data, go }) {
         },
       });
       if (ok) toast('Passphrase changed. Export a new backup now.');
-    }) }, 'Change passphrase')),
+    }) }, 'Change passphrase'))),
     card('Danger zone', h('button', { class: 'danger', onclick: guard(wipeDevice) }, 'Wipe device data')));
 }

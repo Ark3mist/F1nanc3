@@ -5,10 +5,19 @@ import * as dashboard from './ui/dashboard.js';
 import * as importer from './ui/import.js';
 import * as ledger from './ui/ledger.js';
 import * as settings from './ui/settings.js';
+import * as future from './ui/future.js';
+import { icon } from './ui/icons.js';
 
 const AUTO_LOCK_MS = 15 * 60 * 1000;
 const root = document.getElementById('app');
-const TABS = { dashboard: ['Dashboard', dashboard], import: ['Import', importer], ledger: ['Ledger', ledger], settings: ['Vault & Rules', settings] };
+// Order is the order in the navigation bar. Dashboard sits in the notch.
+const TABS = {
+  import: { label: 'Import', icon: 'import', view: importer },
+  ledger: { label: 'Ledger', icon: 'ledger', view: ledger },
+  dashboard: { label: 'Dashboard', icon: 'dashboard', view: dashboard },
+  future: { label: 'Future', icon: 'future', view: future, reserved: true },
+  settings: { label: 'Vault & Rules', icon: 'vault', view: settings },
+};
 let tab = 'dashboard';
 
 /* ---------- lock screen ---------- */
@@ -37,7 +46,7 @@ async function lockScreen() {
   !exists && [field('Repeat passphrase', input('again', 'new-password')),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', required: true }), 'I understand that a lost passphrase cannot be recovered.')],
   error, submit);
-  root.replaceChildren(h('main', { class: 'lock card' }, h('h1', null, 'F1nanc3'),
+  root.replaceChildren(h('main', { class: 'lock card' }, icon('vault', 'hero'), h('h1', null, 'SafeVault Offline'),
     h('p', { class: 'muted' }, exists ? 'The vault is locked.' : 'Create an encrypted vault. Your data stays on this device.'), form,
     h('div', { class: 'row' }, h('button', { class: 'link', onclick: guard(async () => { if (await settings.importBackup()) start(); }) }, 'Restore from backup'),
       exists && h('button', { class: 'link', onclick: guard(settings.wipeDevice) }, 'Forgot passphrase: wipe'))));
@@ -51,13 +60,19 @@ function go(name, filter) {
   tab = name;
   const data = store.state();
   const stale = data.transactions.length > 0 && (!data.settings.lastExport || Date.now() - Date.parse(data.settings.lastExport) > 30 * 86400000);
-  root.replaceChildren(
-    h('header', null, h('strong', { class: 'brand' }, 'F1nanc3'),
-      h('nav', { 'aria-label': 'Main' }, Object.entries(TABS).map(([k, [label]]) => h('button', { 'aria-current': k === tab ? 'page' : null, onclick: () => go(k) }, label))),
-      h('button', { class: 'lock-btn', onclick: () => store.lock() }, 'Lock')),
-    h('main', null, stale && tab !== 'settings' && h('p', { class: 'note warn' }, 'No backup in the last 30 days. If this browser clears its storage, the ledger is lost. ',
+  root.replaceChildren(h('div', { class: 'shell' },
+    h('header', null, h('div', { class: 'brand' }, 'SafeVault Offline'),
+      h('div', { class: 'pills' }, h('span', { class: 'pill live' }, h('i'), 'DEVICE ONLY • 100% OFFLINE'),
+        h('button', { class: 'pill', title: 'Lock the vault now', 'aria-label': 'AES-GCM Encrypted. Lock vault', onclick: () => store.lock() }, icon('lock'), 'AES-GCM Encrypted'))),
+    h('main', null, stale && name !== 'settings' && name !== 'dashboard' && h('p', { class: 'note warn' }, 'No backup in the last 30 days. ',
       h('button', { class: 'link', onclick: () => go('settings') }, 'Back up now')),
-    TABS[tab][1].render({ data, go })));
+    TABS[tab].view.render({ data, go, stale })),
+    h('nav', { 'aria-label': 'Main' },
+      h('div', { class: 'nav-bg', 'aria-hidden': 'true' }, h('span'),
+        h('svg', { viewBox: '0 0 132 100', preserveAspectRatio: 'none' }, h('path', { class: 'nav-fill', d: 'M0,26C26,26 30,1 66,1S106,26 132,26V100H0Z' }), h('path', { class: 'nav-line', d: 'M0,26C26,26 30,1 66,1S106,26 132,26' })), h('span')),
+      Object.entries(TABS).map(([k, t]) => h('button', { class: k === 'dashboard' ? 'center' : t.reserved ? 'reserved' : null, 'aria-current': k === tab ? 'page' : null, onclick: () => go(k) },
+        h('span', { class: 'nav-icon' }, icon(t.icon), t.reserved && icon('lock', 'mini'), k === 'settings' && stale && h('i', { class: 'dot', title: 'Backup due' })),
+        h('span', null, t.label))))));
   scrollTo(0, scroll);
 }
 
@@ -95,9 +110,9 @@ async function registerWorker() {
 
 if (window.top !== window.self) {
   // frame-ancestors is not available in a <meta> policy, so refuse framing here.
-  root.textContent = 'F1nanc3 does not run inside another page.';
+  root.textContent = 'SafeVault Offline does not run inside another page.';
 } else if (!globalThis.isSecureContext || !crypto.subtle) {
-  root.textContent = 'F1nanc3 needs HTTPS or localhost for encryption.';
+  root.textContent = 'SafeVault Offline needs HTTPS or localhost for encryption.';
 } else {
   registerWorker().catch((e) => console.warn('Offline mode unavailable:', e.message));
   lockScreen().catch((e) => { root.textContent = `Storage unavailable: ${e.message}. Private browsing may block it.`; });

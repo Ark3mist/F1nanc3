@@ -1,9 +1,10 @@
 import { h, card, select, table, num, td, dialog, field, toast, guard } from './dom.js';
 import { formatMoney, formatNumber } from '../core/money.js';
 import { monthLabel, monthOf } from '../core/dates.js';
-import { CATEGORIES, DEBT, recategorise, suggestPattern } from '../core/rules.js';
+import { DEBT, recategorise, suggestPattern } from '../core/rules.js';
 import { detectRecurring, isPenalty } from '../core/recurring.js';
 import { normaliseDescription } from '../core/dedupe.js';
+import { categoryOptions, filterOptions, matches } from './categories.js';
 import * as store from '../store.js';
 
 const PAGE = 200;
@@ -12,7 +13,7 @@ let f = { ...blank };
 export const setFilter = (x) => { f = { ...blank, ...x }; };
 export const ACCOUNTS = { bank: 'Bank', card: 'Card', cash: 'Cash', payslip: 'Payslip' };
 
-export async function ruleDialog({ pattern = '', category = CATEGORIES[1], rule, tx } = {}) {
+export async function ruleDialog({ pattern = '', category = 'Groceries', rule, tx } = {}) {
   const { transactions } = store.state();
   const count = h('p', { class: 'muted' });
   const input = h('input', { name: 'pattern', value: rule?.pattern ?? pattern, required: true, maxlength: 100, oninput: () => refresh() });
@@ -25,7 +26,7 @@ export async function ruleDialog({ pattern = '', category = CATEGORIES[1], rule,
   const changed = await dialog({
     title: rule ? 'Edit rule' : 'New rule', submit: 'Save and apply',
     body: h('div', { class: 'stack' }, field('Description contains', input),
-      field('Category', select(CATEGORIES, rule?.category ?? category, null, { name: 'category' })), count,
+      field('Category', select(categoryOptions(), rule?.category ?? category, null, { name: 'category' })), count,
       h('p', { class: 'muted' }, 'Applies to past and future transactions. Categories you set by hand are kept.')),
     onSubmit: (fd) => {
       const p = fd.get('pattern').trim();
@@ -58,7 +59,7 @@ export function render({ data, go }) {
   const update = () => {
     const q = normaliseDescription(f.q);
     const rows = data.transactions.filter((t) => (!f.month || monthOf(t.date) === f.month)
-      && (!f.category || t.category === f.category) && (!f.account || t.account === f.account)
+      && (!f.category || matches(f.category, t.category)) && (!f.account || t.account === f.account)
       && (!f.recurring || recurring.has(t.id))
       && (!q || normaliseDescription(t.description).includes(q) || formatNumber(Math.abs(t.cents)).includes(q)))
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
@@ -78,7 +79,7 @@ export function render({ data, go }) {
         : rec && h('span', { class: 'chip' }, `Recurring ${rec.cadence}`),
       t.payslip && h('small', { class: 'block' }, `Gross ${formatNumber(t.payslip.gross)}, deductions ${formatNumber(t.payslip.deductions)}`)),
       td(ACCOUNTS[t.account]),
-      td(select(CATEGORIES, t.category, guard(async (category) => {
+      td(select(categoryOptions(), t.category, guard(async (category) => {
         await store.update((d) => { Object.assign(d.transactions.find((x) => x.id === t.id), { category, catSource: 'manual' }); });
         go('ledger');
       }), { 'aria-label': `Category for ${t.description}` })),
@@ -97,7 +98,7 @@ export function render({ data, go }) {
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search description or amount', 'aria-label': 'Search', value: f.q, oninput: (e) => set('q')(e.target.value) }),
       select([['', 'All months'], ...months.map((m) => [m, monthLabel(m, true)])], f.month, set('month'), { 'aria-label': 'Month' }),
-      select([['', 'All categories'], ...CATEGORIES], f.category, set('category'), { 'aria-label': 'Category' }),
+      select([['', 'All categories'], ...filterOptions()], f.category, set('category'), { 'aria-label': 'Category' }),
       select([['', 'All sources'], ...Object.entries(ACCOUNTS)], f.account, set('account'), { 'aria-label': 'Source' }),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.recurring, onchange: (e) => set('recurring')(e.target.checked) }), 'Recurring only')),
     body));

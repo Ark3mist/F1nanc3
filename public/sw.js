@@ -1,12 +1,12 @@
 // Offline shell + egress guard. The two generated blocks below are written by
 // `npm run stamp`. Do not edit them by hand.
-const VERSION = 'ced233d631f9';
+const VERSION = '1c43ea3d348e';
 const ASSETS = {
-  'css/app.css': 'sha256-Dp1LDsEpIg52lM8KBiyQqzTEQiZKGEaMolVzrPrbZ1s=',
-  'icons/icon-192.png': 'sha256-nmzAfsbrB4cbYSn3yXJXjeGkmgIwM6bSivGTGQqD9YQ=',
-  'icons/icon-512.png': 'sha256-OQv9xpG89DQUzYoAZNz1Gl35f+Rp9DUT9gpezp7F7mo=',
-  'index.html': 'sha256-UVmobHM0sA05LoIi8JdC4J3fau5yV86Sa7uaVTat5q4=',
-  'js/app.js': 'sha256-xXqcGrSfzoWD+eE9xMNY43TsHSfuQjS+sZD1O4wWimg=',
+  'css/app.css': 'sha256-8eJd6KQ7XSsjdXNXHy4ZtcXyVUfgfJVkZPrh+SuB3Co=',
+  'icons/icon-192.png': 'sha256-RjSd/zkEL2QJ0oxJog7X5rinWkNrQfJZzHPPLpFg+KM=',
+  'icons/icon-512.png': 'sha256-lNJlM0cO7lk6j9xYIb7fqErb9nEludCkpkOljJOZV38=',
+  'index.html': 'sha256-cshDFqg0B7eUDkvDKj4W6n4EYUo53YRHt2C68rEShhU=',
+  'js/app.js': 'sha256-aWu8U3+hYGfU/OpuFM0Vs5KI7EvStADbELgSKnWOpzk=',
   'js/core/crypto.js': 'sha256-rInb8swV19jydcOi0n4I+MjBJDaabWY/Hq1waNxRAoY=',
   'js/core/csv.js': 'sha256-xPxgY+avZJuagRrvPW+B5SGwsU+7fIGiKr9TjvPhyMY=',
   'js/core/dates.js': 'sha256-PDnALRXh58xq9IRCdrHmGSBcQRcrBBZRFnE9Zu7/+TI=',
@@ -19,13 +19,16 @@ const ASSETS = {
   'js/core/rules.js': 'sha256-vYFMhtNJvJrvT1+n2SNVsoxb/RQDQxwhQKlUAt/DmQ4=',
   'js/core/vault-data.js': 'sha256-lrLDnnpIi/Hlw3DwnIXaF/aLa82WrGgUWKQzgbIzjL8=',
   'js/store.js': 'sha256-3vhk4T27hUsLoh42T1hE/Sy1pcJHq554xuvVsO+E7nY=',
-  'js/ui/charts.js': 'sha256-c/AQ7qFXCIslTkn1XVVp9oqXblGOh5Xhtps7ajaZ854=',
-  'js/ui/dashboard.js': 'sha256-MjxhTjn2M2MWKtSaofT47ol7dVeI1bPEHlGE+qewaB4=',
+  'js/ui/categories.js': 'sha256-bVDnLKYqauu5ySSeR0SO29vGxbxN/Saeiafc/Iim6To=',
+  'js/ui/charts.js': 'sha256-TZYoOXjwdswKVB3FPyejGnBLy0aZIj3qoq8Nd3GPo+E=',
+  'js/ui/dashboard.js': 'sha256-7eS82H0/xRee8MCT/wQQ+Te7Jc+xRwEipphcyTS251M=',
   'js/ui/dom.js': 'sha256-K8tLF3ilcE6AEY6I+un7qqqqd2QkE+u0hgyWJvoAqs8=',
-  'js/ui/import.js': 'sha256-a7Uk0heih6xpHDVuuZrIddLIIkmt15KRjBB4ky+2pIA=',
-  'js/ui/ledger.js': 'sha256-IEljKDrAevY9aMbrKP+7KIn4sZ2cgSvxoWqk0wh6Vg8=',
-  'js/ui/settings.js': 'sha256-y04vRUcnsDuVsouTEguJDRf4OFvCZ6c4CP/XxUvZnfM=',
-  'manifest.json': 'sha256-y1DuwNkgM9GdiKFB1z7hkocUIALf+o1GKFHNxX/nwnI=',
+  'js/ui/future.js': 'sha256-hO+XAy0m/Ytf8RE5BOdvVrwrX6A6i/f1SSPFhBQAS44=',
+  'js/ui/icons.js': 'sha256-WtXtguaHo5rFJv0Fvie6DHkpeU5CRSJyoLcaCirouXM=',
+  'js/ui/import.js': 'sha256-Dh7jvt1Yb/YNjTi1JKPcttWZzHWUKUgfqLDUGTVXeiM=',
+  'js/ui/ledger.js': 'sha256-TQ8n2SxlCLXQ5e21NTiqdDlfqAwkoF1HgNKRN4RBcUo=',
+  'js/ui/settings.js': 'sha256-aRp+5NOzTBck9F4yVK7RkBcfbfHqMGAb3e74qooj9wg=',
+  'manifest.json': 'sha256-REvEnmMxOAJ147vO68fsk+BXFnvwu0reAxZZOpYI7IM=',
   'vendor/pdfjs/pdf.min.mjs': 'sha256-UirSyDvIoAEOfwzGDQiSt3yNK/LJcC3BIogxHZQnD0I=',
   'vendor/pdfjs/pdf.worker.min.mjs': 'sha256-tMg1Pe0NiNLiAJV0op604MP/fpQuzfUe9fcVZqlmfzE=',
 };

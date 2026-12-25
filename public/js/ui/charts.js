@@ -20,18 +20,40 @@ function hover(el, lines) {
   return el;
 }
 
-/** Magnitude across named categories: one hue, value at the bar tip. */
-export function categoryBars(byCategory, currency, onpick) {
-  const items = Object.entries(byCategory).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-  if (!items.length) return h('p', { class: 'muted' }, 'No spending recorded for this month.');
-  const total = items.reduce((a, [, v]) => a + v, 0);
-  const max = items[0][1];
-  return h('div', { class: 'bars' }, items.map(([name, v]) => hover(h('button', { class: 'bar-row', type: 'button', onclick: () => onpick(name) },
-    h('span', { class: 'bar-name' }, name),
-    h('span', { class: 'bar-track' },
-      h('span', { class: 'bar-fill', style: { width: `${(v / max) * 72}%` } }),
-      h('span', { class: 'bar-value' }, formatNumber(v)))),
-  [name, `${formatMoney(v, currency)} (${((v / total) * 100).toFixed(1)}% of spending)`, 'Select to see transactions'])));
+const polar = (cx, cy, r, turn) => [cx - r * Math.cos(Math.PI * turn), cy - r * Math.sin(Math.PI * turn)].map((n) => +n.toFixed(2));
+
+/** Half-ring segment between two positions, 0 = left end and 1 = right end. */
+function segment(cx, cy, outer, inner, from, to) {
+  const [x1, y1] = polar(cx, cy, outer, from);
+  const [x2, y2] = polar(cx, cy, outer, to);
+  const [x3, y3] = polar(cx, cy, inner, to);
+  const [x4, y4] = polar(cx, cy, inner, from);
+  return `M${x1},${y1}A${outer},${outer} 0 0 1 ${x2},${y2}L${x3},${y3}A${inner},${inner} 0 0 0 ${x4},${y4}Z`;
+}
+
+/** Share of spending by group. Small shares are named in the list, not on the arc. */
+export function spendingArc(groups, currency, onpick) {
+  const total = groups.reduce((a, g) => a + g.value, 0);
+  const [cx, cy, R] = [180, 136, 112];
+  let at = 0;
+  let lastLabel = null;
+  return h('svg', { viewBox: '0 0 360 140', class: 'arc', role: 'group', 'aria-label': 'Share of spending by category' }, groups.map((g) => {
+    const share = g.value / total;
+    const [from, to] = [at, at + share];
+    at = to;
+    const mid = (from + to) / 2;
+    const [lx, ly] = polar(cx, cy, R + 12, mid);
+    const clear = !lastLabel || Math.hypot((lx - lastLabel[0]) / 2.6, ly - lastLabel[1]) > 13;
+    const named = share >= 0.06 && clear;
+    if (named) lastLabel = [lx, ly];
+    const pick = () => onpick(g.name);
+    return hover(h('g', { class: 'seg', role: 'button', tabindex: '0', 'aria-label': `${g.name}, ${formatMoney(g.value, currency)}, ${(share * 100).toFixed(1)}%`,
+      onclick: pick, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } } },
+    h('path', { d: segment(cx, cy, R, 75, from, to), fill: g.color }),
+    h('path', { d: segment(cx, cy, 68, 60, from, to), fill: g.color }),
+    named && h('text', { x: lx, y: ly, 'text-anchor': mid < 0.42 ? 'end' : mid > 0.58 ? 'start' : 'middle' }, g.short)),
+    [g.name, `${formatMoney(g.value, currency)} (${(share * 100).toFixed(1)}%)`]);
+  }));
 }
 
 function niceMax(v) {
@@ -46,8 +68,7 @@ function column(x, y, w, hgt, cls) {
 }
 
 export function cashflowChart(trend, currency) {
-  // Narrower drawing on phones, so the 12px labels are not scaled down.
-  const [W, H, L, B, T] = [innerWidth < 640 ? 330 : 520, 220, 42, 24, 10];
+  const [W, H, L, B, T] = [340, 200, 42, 24, 10];
   const peak = Math.max(...trend.flatMap((t) => [t.income, t.expense]));
   if (peak <= 0) return h('p', { class: 'muted' }, 'No cashflow yet.');
   const max = niceMax(peak);

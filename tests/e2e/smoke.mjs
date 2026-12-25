@@ -99,7 +99,7 @@ try {
     await page.getByLabel('PDF password').fill('dummy123');
     await page.getByRole('button', { name: 'Open' }).click();
     await page.getByText('4 of 4 rows selected').waitFor();
-    await page.getByRole('button', { name: 'Lock', exact: true }).click();
+    await page.locator('header').getByRole('button', { name: 'Lock vault' }).click();
     await unlock('not the right passphrase');
     await page.getByText('Wrong passphrase').waitFor();
     await unlock();
@@ -183,7 +183,7 @@ try {
     await page.getByLabel('Currency symbol').fill('USD');
     await page.getByLabel('Currency symbol').press('Tab');
     await page.getByText('changed in another tab').waitFor();
-    await page.getByRole('button', { name: 'Lock', exact: true }).click();
+    await page.locator('header').getByRole('button', { name: 'Lock vault' }).click();
     await other.getByRole('button', { name: 'Unlock' }).waitFor(); // lock spreads to every tab
     await other.close();
     await unlock();
@@ -198,7 +198,7 @@ try {
     await page.getByLabel('Repeat new passphrase').fill('another long passphrase');
     await page.getByRole('button', { name: 'Change', exact: true }).click();
     await page.getByText('Passphrase changed').waitFor();
-    await page.getByRole('button', { name: 'Lock', exact: true }).click();
+    await page.locator('header').getByRole('button', { name: 'Lock vault' }).click();
     await unlock();
     await page.getByText('Wrong passphrase').waitFor();
     await unlock('another long passphrase');
@@ -207,7 +207,8 @@ try {
 
   await step('phone layout has no sideways scroll', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const t of ['Import', 'Ledger', 'Vault & Rules', 'Dashboard']) {
+    assert.deepEqual(await page.locator('nav button').allInnerTexts(), ['Import', 'Ledger', 'Dashboard', 'Future', 'Vault & Rules']);
+    for (const t of ['Import', 'Ledger', 'Future', 'Vault & Rules', 'Dashboard']) {
       await tab(t);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, t);
     }

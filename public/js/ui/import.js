@@ -5,8 +5,9 @@ import * as csv from '../core/csv.js';
 import { pdfToLines, PdfCancelled } from '../core/pdf-text.js';
 import { extractTransactions, extractPayslip, looksLikeCard } from '../core/extract.js';
 import { markDuplicates } from '../core/dedupe.js';
-import { CATEGORIES, categorise, compileRules } from '../core/rules.js';
+import { categorise, compileRules } from '../core/rules.js';
 import * as store from '../store.js';
+import { categoryOptions } from './categories.js';
 import { ACCOUNTS } from './ledger.js';
 
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -166,7 +167,7 @@ async function cashDialog() {
       field('Description', h('input', { name: 'description', required: true, maxlength: 200 })),
       field('Amount', h('input', { name: 'amount', inputmode: 'decimal', required: true })),
       field('Direction', select([['out', 'Money out'], ['in', 'Money in']], 'out', null, { name: 'dir' })),
-      field('Category', select([['', 'Detect from description'], ...CATEGORIES], '', null, { name: 'category' }))),
+      field('Category', select([['', 'Detect from description'], ...categoryOptions()], '', null, { name: 'category' }))),
     onSubmit: (fd) => {
       const a = parseAmount(fd.get('amount'));
       if (!a?.cents) throw new Error('Enter a valid amount.');
@@ -217,7 +218,7 @@ function stagingView(data, go) {
   const body = rows.map((r) => {
     const c = {
       box: h('input', { type: 'checkbox', 'aria-label': 'Include row', onchange: edit(r, (t) => { r.include = t.checked; }) }),
-      cat: select(CATEGORIES, r.category, null, { 'aria-label': 'Category', disabled: !!r.payslip }),
+      cat: select(categoryOptions(), r.category, null, { 'aria-label': 'Category', disabled: !!r.payslip }),
       flags: h('td'),
     };
     c.cat.addEventListener('change', edit(r, (t) => Object.assign(r, { category: t.value, catSource: 'manual' })));

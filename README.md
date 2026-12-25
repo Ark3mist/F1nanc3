@@ -1,4 +1,4 @@
-# F1nanc3
+# SafeVault Offline
 
 An offline-first, encrypted personal finance tracker. It imports payslips and bank and card statements, categorises them with fixed rules, and works out where money can be saved. There is no backend, no telemetry and no LLM.
 
@@ -42,7 +42,7 @@ Protect `main` and use two-factor authentication on GitHub. Anyone who can push 
 ```
 public/            deployed as is
   js/core/         pure logic, no DOM, unit tested
-  js/ui/           the four tabs
+  js/ui/           screens, inline icons, charts. future.js is a reserved slot
   js/store.js      encrypted IndexedDB
   sw.js            offline cache and egress guard
   vendor/pdfjs/    pdf.js 6.5.438, legacy build, Apache-2.0
@@ -61,6 +61,7 @@ tests/             unit tests and e2e/smoke.mjs
 - **Spike alerts** need data in each of the three previous months.
 - **PDF balance check:** if the statement prints opening and closing balances, the imported rows must add up to them exactly. The review screen says so, or shows the difference.
 - **E-wallet top-ups** on a card count as spending, because the app cannot see what the wallet paid for.
+- **Display names** such as Debt & Outstanding, and the combined Dining & Shopping group, exist only on screen (`js/ui/categories.js`). Stored categories are unchanged.
 - **Card PDFs** use the purchase date, not the posting date.
 - **CSV balance check:** if the file has a running balance, every row is checked against it. This catches swapped signs and missing rows.
 
