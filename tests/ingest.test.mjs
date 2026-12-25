@@ -214,3 +214,19 @@ test('duplicates know about cards, and rows from the first release are recognise
   assert.equal(markDuplicates([on('a')], [{ ...old, date: '2026-12-11' }])[0].dup, null, 'next month is a new purchase');
   assert.equal(markDuplicates([on('a')], [{ ...old, accountId: 'a' }])[0].dup, null, 'current rows match exactly or not at all');
 });
+
+test('due date: beside its label, under a shared heading, or estimated', () => {
+  const inline = extractTransactions(multiCard(), 'card');
+  assert.deepEqual([inline.due, inline.dueEstimated, inline.rows[0].payMonth, inline.accounts[0].cycle], ['2026-01-25', false, '2026-01', { day: 5, gap: 20 }]);
+  const head = ['CREDIT CARD STATEMENT', 'Statement / Invoice Date Payment Due Date', 'Tarikh Penyata Tarikh Akhir Bayaran', 'MY 20 DEC 2026 10 JAN 2027', '18 DEC SHOP 10.00'];
+  assert.equal(extractTransactions([head], 'card').due, '2027-01-10');
+  const none = extractTransactions([['Statement Date 05 JAN 26', '04 JAN SHOP 10.00']], 'card');
+  assert.deepEqual([none.due, none.dueEstimated], ['2026-01-25', true]);
+  assert.equal(extractTransactions([['Statement Date 05 JAN 26', '04 JAN SHOP 10.00 90.00']], 'bank').rows[0].payMonth, undefined);
+});
+
+test('payslip dates: dotted, or only a month name', () => {
+  const base = ['| TOTAL EARNINGS : 5,000.00 | TOTAL DEDUCTIONS : 1,000.00 |', '| NET PAY : 4,000.00 |', '| Contribution for the Month | Year To Date |'];
+  assert.deepEqual(extractPayslip(['| Month : February 2026 |', ...base, 'DATE : 27.02.2026']), { date: '2026-02-27', gross: 500000, deductions: 100000, net: 400000, balanced: true });
+  assert.equal(extractPayslip(['| Month : February 2026 |', ...base]).date, '2026-02-28');
+});

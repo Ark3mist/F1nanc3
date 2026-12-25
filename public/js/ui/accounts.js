@@ -59,6 +59,10 @@ export async function pickAccount(data, kind) {
   return v === '+' ? newAccount(kind) : v;
 }
 
-export const renameAccount = (a) => dialog({ title: 'Rename', submit: 'Save',
-  body: field('Name', h('input', { name: 'label', value: a.label, required: true, maxlength: 50 })),
-  onSubmit: (fd) => store.update((d) => { d.accounts[a.id].label = fd.get('label').trim() || a.label; return true; }) });
+export const renameAccount = (a) => dialog({ title: 'Edit card or account', submit: 'Save',
+  body: h('div', { class: 'stack' }, field('Name', h('input', { name: 'label', value: a.label, required: true, maxlength: 50 })),
+    a.kind === 'card' && field('Statement day', h('input', { name: 'day', type: 'number', min: 1, max: 31, value: a.cycle?.day ?? '' }), 'Used for CSV rows, which have no due date. Bills are taken as due about 20 days later unless a PDF said otherwise.')),
+  onSubmit: (fd) => store.update((d) => { const x = d.accounts[a.id]; const day = Number(fd.get('day'));
+    x.label = fd.get('label').trim() || a.label;
+    if (day) x.cycle = { gap: 20, ...x.cycle, day }; else delete x.cycle;
+    return true; }) });

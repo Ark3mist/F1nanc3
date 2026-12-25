@@ -1,5 +1,6 @@
 // Deterministic savings maths. Every figure can be re-derived from the ledger.
-import { addMonths, daysBetween, monthOf } from './dates.js';
+import { addMonths, daysBetween } from './dates.js';
+import { budgetMonth } from './budget.js';
 import { DEBT, INCOME, NON_SPEND, TRANSFERS, UNCATEGORIZED } from './rules.js';
 import { detectRecurring, isPenalty } from './recurring.js';
 import { applyCommitments, asRecurring } from './commitments.js';
@@ -25,7 +26,7 @@ export function reconcilePayslips(transactions) {
 export function monthSummary(transactions, month, matched = reconcilePayslips(transactions)) {
   const s = { month, income: 0, expense: 0, byCategory: {}, unclassifiedIn: 0, cardPayments: 0, transfersOut: 0, hasCard: false, count: 0 };
   for (const t of transactions) {
-    if (monthOf(t.date) !== month) continue;
+    if (budgetMonth(t) !== month) continue;
     s.count++;
     if (t.account === 'card') s.hasCard = true;
     if (matched.has(t.id)) continue;
@@ -48,9 +49,9 @@ export function monthSummary(transactions, month, matched = reconcilePayslips(tr
 
 /** Category spend above its average over the three previous months by > threshold. */
 export function spikes(transactions, month, threshold = 0.2, matched) {
-  const first = transactions.reduce((m, t) => (t.date < m ? t.date : m), '9999');
+  const first = transactions.reduce((m, t) => (budgetMonth(t) < m ? budgetMonth(t) : m), '9999-12');
   const prior = [3, 2, 1].map((n) => addMonths(month, -n));
-  if (monthOf(first) > prior[0]) return { ready: false, items: [] };
+  if (first > prior[0]) return { ready: false, items: [] };
   const past = prior.map((m) => monthSummary(transactions, m, matched));
   // A month with no data at all would drag the average down and invent spikes.
   if (past.some((p) => p.count === 0)) return { ready: false, items: [] };
@@ -87,7 +88,7 @@ export function analyse(ledger, month, settings, commitments = []) {
   const summary = monthSummary(transactions, month, matched);
   // Linked rows are left out here: the commitment itself is listed instead.
   const recurring = [...asRecurring(commitments, month), ...detectRecurring(transactions.filter((t) => !t.commitment))];
-  const expected = transactions.filter((t) => t.account === 'commitment' && monthOf(t.date) === month);
+  const expected = transactions.filter((t) => t.account === 'commitment' && budgetMonth(t) === month);
   const active = recurring.filter((r) => r.active);
   return {
     summary, recurring, matched, status, expected: expected.reduce((a, t) => a - t.cents, 0),
@@ -95,7 +96,7 @@ export function analyse(ledger, month, settings, commitments = []) {
     recurringAnnual: active.reduce((a, r) => a + r.annual, 0),
     recurringMonthly: active.reduce((a, r) => a + r.monthly, 0),
     outstanding: active.reduce((a, r) => a + (r.outstanding ?? 0), 0),
-    penalties: transactions.filter((t) => monthOf(t.date) === month && isPenalty(t)),
+    penalties: transactions.filter((t) => budgetMonth(t) === month && isPenalty(t)),
     spikes: spikes(transactions, month, 0.2, matched),
     // Advice to trim rent or a loan by 15% is useless, so commitments are excluded.
     cuts: cutTargets(transactions.filter((t) => !t.commitment), month, settings.discretionary, matched),

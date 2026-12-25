@@ -2,6 +2,7 @@ import { h, card, confirmDialog, dialog, field, guard, select, toast } from './d
 import { icon } from './icons.js';
 import { formatMoney, parseAmount, toInput } from '../core/money.js';
 import { monthLabel, monthOf, today } from '../core/dates.js';
+import { budgetMonth, withBudgetMonth } from '../core/budget.js';
 import { TYPES, applyCommitments, dueDate, isActive, paymentsLeft } from '../core/commitments.js';
 import { label } from './categories.js';
 import * as store from '../store.js';
@@ -41,10 +42,11 @@ function form(c, firstMonth) {
 export function render({ data, go }) {
   const cur = data.settings.currency;
   const $ = (c) => formatMoney(c, cur);
-  const months = data.transactions.map((t) => monthOf(t.date)).sort();
+  const ledger = withBudgetMonth(data.transactions, data.accounts, data.settings.cardMonth);
+  const months = ledger.map(budgetMonth).sort();
   const now = monthOf(today());
-  const latest = months.at(-1);
-  const { status } = applyCommitments(data.transactions, data.commitments);
+  const latest = months.filter((m) => m <= now).at(-1) ?? months.at(-1);
+  const { status } = applyCommitments(ledger, data.commitments);
   const active = data.commitments.filter((c) => isActive(c, now));
   const total = active.reduce((a, c) => a + c.cents, 0);
   const open = guard(async (c) => { if (await form(c, months[0] ?? now)) { toast('Commitment saved.'); go('commitments'); } });

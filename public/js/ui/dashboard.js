@@ -6,7 +6,8 @@ import { ACCOUNTS } from './ledger.js';
 import { formatMoney, formatNumber } from '../core/money.js';
 import { addMonths, daysBetween, iso, monthLabel, monthOf, today } from '../core/dates.js';
 import { analyse } from '../core/insights.js';
-import { TRANSFERS, UNCATEGORIZED } from '../core/rules.js';
+import { budgetMonth, withBudgetMonth } from '../core/budget.js';
+import { NON_SPEND, TRANSFERS, UNCATEGORIZED } from '../core/rules.js';
 
 let month = null;
 const pct = (x) => (x == null ? 'n/a' : `${(x * 100).toFixed(1)}%`);
@@ -32,21 +33,24 @@ export function render({ data, go, stale, wide }) {
         h('p', { class: 'muted' }, 'Import a bank or card statement, or enter a payslip. To try the app first, use the fictional files in the repository’s sample_data folder.'),
         h('button', { class: 'primary', onclick: () => go('import') }, 'Go to Import')));
   }
-  const months = [...new Set(data.transactions.map((t) => monthOf(t.date)))].sort().reverse();
-  if (!months.includes(month)) month = months[0];
+  const ledger = withBudgetMonth(data.transactions, data.accounts, data.settings.cardMonth);
+  const months = [...new Set(ledger.map(budgetMonth))].sort().reverse();
+  // A bill due next month should not hide the current one.
+  if (!months.includes(month)) month = months.find((m) => m <= monthOf(today())) ?? months[0];
   const cur = data.settings.currency;
   const $ = (c) => formatMoney(c, cur);
-  const a = analyse(data.transactions, month, data.settings, data.commitments);
+  const a = analyse(ledger, month, data.settings, data.commitments);
   const s = a.summary;
   const name = monthLabel(month, true);
   const open = (category) => go('ledger', { month, category });
   const link = (text, fn) => h('button', { class: 'link', onclick: fn }, text);
 
   /* ---------- 1. net savings ---------- */
-  const inMonth = data.transactions.filter((t) => monthOf(t.date) === month);
+  const inMonth = ledger.filter((t) => budgetMonth(t) === month);
+  const carried = inMonth.filter((t) => t.month && monthOf(t.date) < month && !NON_SPEND.has(t.category)).reduce((x, t) => x - t.cents, 0);
   const incomeFrom = [inMonth.some((t) => t.payslip) && 'Payslip',
     s.income && inMonth.some((t) => !t.payslip && t.category.startsWith('Income') && !a.matched.has(t.id)) && 'Bank credits'].filter(Boolean);
-  const expenseFrom = ['bank', 'card', 'cash'].filter((k) => inMonth.some((t) => t.account === k && t.cents < 0)).map((k) => (k === 'card' ? 'CC' : ACCOUNTS[k]));
+  const expenseFrom = ['bank', 'card', 'cash'].filter((k) => inMonth.some((t) => t.account === k && t.cents < 0)).map((k) => (k === 'card' ? (data.settings.cardMonth === 'due' ? 'CC bills' : 'CC') : ACCOUNTS[k]));
   if (a.expected) expenseFrom.push('Commitments');
   const good = s.savingsRate != null && s.savingsRate >= 0;
   const summary = h('section', { class: 'card area-summary' },
@@ -84,6 +88,7 @@ export function render({ data, go, stale, wide }) {
   // Anything that makes the headline numbers wrong comes before advice.
   if (!s.income) say(WARN, 'No income recorded', `Savings rate and debt ratio cannot be calculated for ${name}. Add a payslip or a bank statement.`);
   if (s.cardPayments && !s.hasCard) say(BAD, 'Expenses are understated', `${$(s.cardPayments)} went to a credit card, but no card statement is imported for ${name}. Those purchases are missing.`);
+  if (carried > 0) say(INFO, 'Card bills count in the month they are due', `${$(carried)} of this was bought before ${name} but is paid from this month’s income. You can change this in Vault & Rules.`);
   if (s.unclassifiedIn) say(WARN, 'Unclassified money in', `${$(s.unclassifiedIn)} is not counted as income until you categorise it.`, link('Review', () => open(UNCATEGORIZED)));
   if (a.penalties.length) say(BAD, 'Interest or late fees charged', `${$(a.penalties.reduce((x, t) => x - t.cents, 0))} in ${name}. This is the first cost to eliminate.`);
   if (s.income && s.net < 0) say(BAD, 'Spending exceeds income', `Shortfall of ${$(-s.net)} in ${name}.`);

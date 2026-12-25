@@ -6,6 +6,7 @@ import { categorise, recategorise, suggestPattern, CATEGORIES, DEBT, INCOME, TRA
 import { detectRecurring, installmentProgress, merchantKey } from '../public/js/core/recurring.js';
 import { normalise } from '../public/js/core/vault-data.js';
 import { applyCommitments, dueDate, paymentsLeft } from '../public/js/core/commitments.js';
+import { withBudgetMonth } from '../public/js/core/budget.js';
 import { analyse, monthSummary, spikes, cutTargets } from '../public/js/core/insights.js';
 
 let id = 0;
@@ -184,4 +185,29 @@ test('stored rows with a glued finance-charge footer are repaired', () => {
     { id: 'm', date: '2026-12-09', description: 'McDonalds KL MY CURRENT MONTH FINANCE CHARGES RATE 17.00%', cents: -1000, account: 'card', category: DEBT, catSource: 'builtin' },
     { id: 'f', date: '2026-12-09', description: 'CURRENT MONTH FINANCE CHARGES RATE 17.00%', cents: -700, account: 'card', category: DEBT, catSource: 'builtin' }] });
   assert.deepEqual(d.transactions.map((t) => [t.description, t.category]), [['McDonalds KL MY', 'Dining & Food'], ['CURRENT MONTH FINANCE CHARGES RATE 17.00%', DEBT]]);
+});
+
+test('card bills are paid from the income of the month they fall due', () => {
+  const rows = [tx('2026-11-20', 'KFC', -40000, { account: 'card', payMonth: '2026-12' }), tx('2026-12-03', 'KFC', -10000, { account: 'card', payMonth: '2026-12' }),
+    tx('2026-12-31', 'Payslip', 500000, { payslip: { net: 500000 } }), tx('2026-11-20', 'KFC', -700)];
+  const due = analyse(withBudgetMonth(rows), '2026-12', settings).summary;
+  assert.deepEqual([due.income, due.expense, due.net], [500000, 50000, 450000]);
+  assert.equal(analyse(withBudgetMonth(rows), '2026-11', settings).summary.expense, 700, 'bank rows keep their own date');
+  assert.equal(analyse(withBudgetMonth(rows, {}, 'purchase'), '2026-12', settings).summary.expense, 10000);
+});
+
+test('card cycle places rows without a due date; month ends are safe', () => {
+  const at = (date, cycle) => withBudgetMonth([tx(date, 'KFC', -1, { account: 'card', accountId: 'a' })], { a: { cycle } })[0].month;
+  assert.equal(at('2026-11-09', { day: 9, gap: 20 }), '2026-11');
+  assert.equal(at('2026-11-10', { day: 9, gap: 20 }), '2026-12');
+  assert.equal(at('2026-11-21', { day: 20, gap: 21 }), '2027-01');
+  assert.equal(at('2026-02-10', { day: 31, gap: 20 }), '2026-03');
+  assert.equal(at('2026-02-10', undefined), undefined);
+});
+
+test('rows saved before due dates were kept are placed by their statement', () => {
+  const row = (id, date, batch) => ({ id, date, batch, description: 'KFC', cents: -1, account: 'card', category: 'Dining & Food', catSource: 'builtin' });
+  const d = normalise({ v: 3, rules: [], settings: {}, transactions: [row('a', '2026-11-04', 'x'), row('b', '2026-12-08', 'x'), row('c', '2026-07-01', 'y'), row('d', '2026-11-30', 'y')] });
+  assert.deepEqual(d.transactions.map((t) => t.payMonth), ['2026-12', '2026-12', undefined, undefined]);
+  assert.equal(d.settings.cardMonth, 'due');
 });

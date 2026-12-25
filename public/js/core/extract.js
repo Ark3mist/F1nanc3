@@ -2,6 +2,7 @@
 // by nature, so every row carries flags and nothing is committed unreviewed.
 import { parseAmount } from './money.js';
 import { parseDate, detectDateOrder, daysBetween } from './dates.js';
+import { cycleOf, addDays } from './budget.js';
 import { accountId, detectBank, makeAccount, readNumber } from './accounts.js';
 
 const MON = '(?:jan|feb|mar|mac|apr|may|mei|jun|jul|aug|ogos?|sep|sept|oct|okt|nov|dec|dis)[a-z]*';
@@ -32,6 +33,19 @@ function statementDate(lines) {
     if (d) return d;
   }
   for (const i of at) for (const n of [1, 2, 3]) { const d = read(lines[i + n]); if (d) return d; }
+  return null;
+}
+
+/** When the bill must be paid: near its label, and 5 to 35 days after the statement. */
+function paymentDueDate(lines, statement) {
+  const all = new RegExp(LABELLED_DATE.source, 'gi');
+  for (const [i, l] of lines.entries()) {
+    const at = l.search(/due date|tarikh akhir bayaran/i);
+    if (at < 0) continue;
+    const near = [l.slice(at), ...lines.slice(i + 1, i + 4)].join(' ');
+    const hit = [...near.matchAll(all)].map((m) => parseDate(m[1])).find((d) => d && daysBetween(statement, d) >= 5 && daysBetween(statement, d) <= 35);
+    if (hit) return hit;
+  }
   return null;
 }
 
@@ -73,6 +87,8 @@ export function extractTransactions(pages, account, { fallbackYear } = {}) {
   let inTable = false; // between an opening and a closing balance
   let open = null; // last row, while it may still gain description lines
 
+  const printedDue = account === 'card' && year.date ? paymentDueDate(lines, year.date) : null;
+  const due = account === 'card' && year.date ? printedDue ?? addDays(year.date, 20) : null;
   const bank = detectBank(lines.filter((l) => !LINE_DATE.test(l)));
   const accounts = new Map();
   let current; // id of the card whose section we are in
@@ -174,8 +190,9 @@ export function extractTransactions(pages, account, { fallbackYear } = {}) {
     }
   }
   for (const r of rows) if (r.description) r.flags = r.flags.filter((f) => f !== 'no-description');
-  return { rows, skipped, yearKnown: year.known, reconcile: reconcile(rows, openings, closings, account),
-    accounts: [...accounts.values()].filter((a) => rows.some((r) => r.accountId === a.id)).map(({ product, ...a }) => a) };
+  if (due) for (const r of rows) r.payMonth = due.slice(0, 7);
+  return { rows, skipped, due, dueEstimated: !!due && !printedDue, yearKnown: year.known, reconcile: reconcile(rows, openings, closings, account),
+    accounts: [...accounts.values()].filter((a) => rows.some((r) => r.accountId === a.id)).map(({ product, ...a }) => (due ? { ...a, cycle: cycleOf(year.date, due) } : a)) };
 }
 
 function reconcile(rows, openings, closings, account) {
@@ -228,7 +245,14 @@ export function extractPayslip(lines) {
   if (deductions == null && gross != null && net != null) deductions = gross - net;
   if (gross == null && deductions != null && net != null) gross = net + deductions;
   let date = null;
-  for (const re of [/pay(ment)? date|tarikh/i, /period|month|bulan/i, /./]) {
+  const dotted = lines.map((l) => l.match(/\bdate\b[^\d]{0,12}(\d{1,2}\.\d{1,2}\.\d{4})\b/i)?.[1]).find(Boolean);
+  if (dotted) date = parseDate(dotted);
+  if (!date) {
+    // "Month : December 2026" means the pay for that month, so use its last day.
+    const m = lines.map((l) => l.match(new RegExp(`(?:month|period|bulan)\\W{0,5}(${MON})\\W{1,3}(20\\d{2})\\b`, 'i'))).find(Boolean);
+    if (m) for (let d = 31; d > 27 && !date; d--) date = parseDate(`${d} ${m[1]} ${m[2]}`);
+  }
+  if (!date) for (const re of [/pay(ment)? date|tarikh/i, /period|month|bulan/i, /./]) {
     for (const l of lines.filter((x) => re.test(x))) {
       const m = [...l.matchAll(FULL_DATE)].at(-1);
       if (m) date = parseDate(m[1]);

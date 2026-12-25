@@ -53,6 +53,7 @@ tests/             unit tests and e2e/smoke.mjs
 ## How the numbers work
 
 - Money is stored as integer cents. Positive is money in, negative is money out.
+- **Card spending counts in the month its bill is due**, because that month's income pays it. The due date comes from the PDF, or from the card's statement day for CSV rows. Vault & Rules can switch this to the purchase date.
 - **Transfers are not spending.** Card payments are transfers, because the purchases are counted from the card statement. ATM withdrawals and unidentified transfers are also excluded, and the dashboard shows the amount so you can recategorise rent or cash spending.
 - **A payslip and its bank credit count once** when they are within 1.00 and 10 days of each other.
 - **Unidentified money in is not income** until you categorise it.

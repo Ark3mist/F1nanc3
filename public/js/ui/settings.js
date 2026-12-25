@@ -84,7 +84,7 @@ export function render({ data, go }) {
           CATEGORIES.map((c) => { const w = BUILTIN_RULES.filter((r) => r.category === c); return w.length > 0 && h('p', null, h('strong', null, `${label(c)}: `), [...new Set(w.map((r) => r.pattern))].join(', ')); }))),
       Object.keys(data.accounts).length > 0 && card('Cards and accounts', table(['Name', { label: 'Rows', num: 1 }, ''], Object.values(data.accounts).map((a) => h('tr', null,
         td(a.label), num(data.transactions.filter((t) => t.accountId === a.id).length),
-        td(h('button', { onclick: guard(async () => { if (await renameAccount(a)) again(); }) }, 'Rename'))))),
+        td(h('button', { onclick: guard(async () => { if (await renameAccount(a)) again(); }) }, 'Edit'))))),
       h('p', { class: 'muted' }, 'Only the last four digits of a number are stored.')),
       data.batches.length > 0 && card('Import history', table(['File', 'Imported', { label: 'Rows', num: 1 }, ''], [...data.batches].reverse().map((b) => {
         const live = data.transactions.filter((t) => t.batch === b.id).length;
@@ -100,7 +100,8 @@ export function render({ data, go }) {
           const v = e.target.value.trim() || 'MYR';
           await store.update((d) => { d.settings.currency = v; });
           again();
-        }) }), 'Label only. Amounts are not converted.')),
+        }) }), 'Label only. Amounts are not converted.'),
+        field('Count card spending', select([['due', 'In the month the bill is due'], ['purchase', 'On the purchase date']], data.settings.cardMonth, guard(async (v) => { await store.update((d) => { d.settings.cardMonth = v; }); again(); })), 'The first shows what this month’s pay must cover.')),
       h('fieldset', { class: 'checks' }, h('legend', null, 'Discretionary categories, used for cut targets'),
         CATEGORIES.filter((c) => !NON_SPEND.has(c)).map((c) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: data.settings.discretionary.includes(c), onchange: guard((e) => store.update((d) => {
           const s = new Set(d.settings.discretionary);

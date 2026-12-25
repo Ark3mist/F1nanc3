@@ -1,6 +1,7 @@
 import { h, card, select, table, num, td, dialog, field, toast, guard } from './dom.js';
 import { formatMoney, formatNumber } from '../core/money.js';
-import { monthLabel, monthOf } from '../core/dates.js';
+import { monthLabel } from '../core/dates.js';
+import { budgetMonth, withBudgetMonth } from '../core/budget.js';
 import { DEBT, NON_SPEND, recategorise, suggestPattern } from '../core/rules.js';
 import { detectRecurring, isPenalty } from '../core/recurring.js';
 import { spentOn } from '../core/accounts.js';
@@ -52,16 +53,18 @@ export async function ruleDialog({ pattern = '', category = 'Groceries', rule, t
 }
 
 export function render({ data, go }) {
+  // Same months as the dashboard, so its totals can be traced here.
+  const ledger = withBudgetMonth(data.transactions, data.accounts, data.settings.cardMonth);
   const cur = data.settings.currency;
   const recurring = new Map();
   for (const r of detectRecurring(data.transactions)) for (const id of r.ids) recurring.set(id, r);
-  const months = [...new Set(data.transactions.map((t) => monthOf(t.date)))].sort().reverse();
+  const months = [...new Set(ledger.map(budgetMonth))].sort().reverse();
   let shown = PAGE;
   const body = h('div');
 
   const update = () => {
     const q = normaliseDescription(f.q);
-    const rows = data.transactions.filter((t) => (!f.month || monthOf(t.date) === f.month)
+    const rows = ledger.filter((t) => (!f.month || budgetMonth(t) === f.month)
       && (!f.category || matches(f.category, t.category)) && inAccount(f.account, t)
       && (!f.recurring || recurring.has(t.id))
       && (!q || normaliseDescription(t.description).includes(q) || formatNumber(Math.abs(t.cents)).includes(q)))
@@ -83,7 +86,7 @@ export function render({ data, go }) {
     body.replaceChildren(
       loose ? h('p', { class: 'note info' }, 'These rows were imported before cards were tracked. Import the same PDF again to label them, or ',
         h('button', { class: 'link', onclick: () => assign(rows) }, `assign these ${rows.length} rows to a card`), '.') : '',
-      h('p', { class: 'muted' }, `${rows.length} transactions. In ${formatMoney(sum((t) => t.cents > 0), cur)}, out ${formatMoney(-sum((t) => t.cents < 0), cur)}. Raw totals, including transfers.`),
+      h('p', { class: 'muted' }, `${rows.length} transactions. In ${formatMoney(sum((t) => t.cents > 0), cur)}, out ${formatMoney(-sum((t) => t.cents < 0), cur)}. Raw totals, including transfers.${f.month && rows.some((t) => t.month) ? ' Card rows are listed under the month their bill is due.' : ''}`),
       table(['Date', 'Description', 'Source', 'Category', { label: `Amount (${cur})`, num: 1 }, ''], visible, f.grouped ? 'ledger grouped' : 'ledger'),
       rows.length > shown ? h('button', { onclick: () => { shown += PAGE; update(); } }, `Show ${Math.min(PAGE, rows.length - shown)} more`) : '');
   };
@@ -147,7 +150,7 @@ export function render({ data, go }) {
   // One tile per card or account: what was spent on it in the chosen month.
   const tiles = h('div', { class: 'accounts' });
   const drawTiles = () => {
-    const inMonth = data.transactions.filter((t) => !f.month || monthOf(t.date) === f.month);
+    const inMonth = ledger.filter((t) => !f.month || budgetMonth(t) === f.month);
     const keys = [...new Set(data.transactions.map(groupKey))].filter((k) => k !== 'payslip').sort((a, b) => rankKey(a) - rankKey(b));
     tiles.replaceChildren(...keys.map((k) => {
       const mine = inMonth.filter((t) => groupKey(t) === k);

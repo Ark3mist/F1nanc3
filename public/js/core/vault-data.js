@@ -1,11 +1,12 @@
 // Shape of the decrypted vault, and upgrades from older versions.
+import { inferPayMonths } from './budget.js';
 import { recategorise, SEVEN_ELEVEN } from './rules.js';
 
-const VERSION = 3;
+const VERSION = 4;
 
 export const blank = () => ({
   v: VERSION, transactions: [], rules: [], presets: {}, batches: [], draft: [], commitments: [], accounts: {},
-  settings: { currency: 'MYR', discretionary: ['Dining & Food', SEVEN_ELEVEN, 'Shopping', 'Recurring / Subscriptions'], lastExport: null },
+  settings: { currency: 'MYR', discretionary: ['Dining & Food', SEVEN_ELEVEN, 'Shopping', 'Recurring / Subscriptions'], cardMonth: 'due', lastExport: null },
 });
 
 // The first release joined this footer line to the row above it, which turned
@@ -21,6 +22,7 @@ export function normalise(d) {
   if (from < 2) out.settings.discretionary = [...new Set([...out.settings.discretionary, SEVEN_ELEVEN])];
   out.transactions = recategorise(out.transactions.map(unglue), out.rules).transactions;
   out.draft = recategorise(out.draft.map(unglue), out.rules).transactions;
+  out.transactions = inferPayMonths(out.transactions);
   out.v = VERSION;
   return out;
 }

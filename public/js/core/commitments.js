@@ -3,7 +3,8 @@
 // The risk is counting one payment twice, because a loan entered here usually
 // also appears on the bank statement. So each month a commitment is first
 // matched to a real row. Only when none exists is an expected amount added.
-import { addMonths, daysBetween, iso, monthOf } from './dates.js';
+import { budgetMonth } from './budget.js';
+import { addMonths, daysBetween, iso } from './dates.js';
 import { normaliseDescription } from './dedupe.js';
 import { DEBT, FAMILY, NON_SPEND, RECURRING, TRANSFERS, UNCATEGORIZED } from './rules.js';
 
@@ -55,7 +56,7 @@ export function applyCommitments(transactions, commitments = []) {
   if (!commitments.length) return { transactions, status };
   const linked = new Map();
   const expected = [];
-  const months = [...new Set(transactions.map((t) => monthOf(t.date)))].sort();
+  const months = [...new Set(transactions.map(budgetMonth))].sort();
   // Keyword matches are more certain, so they choose their rows first.
   const order = [...commitments].sort((a, b) => !!b.keyword - !!a.keyword);
   for (const month of months) {

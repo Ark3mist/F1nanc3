@@ -1,6 +1,6 @@
 import { h, card, select, table, td, field, dialog, confirmDialog, toast, guard } from './dom.js';
 import { parseAmount, formatMoney, formatNumber, toInput } from '../core/money.js';
-import { daysBetween, today } from '../core/dates.js';
+import { daysBetween, monthLabel, today } from '../core/dates.js';
 import * as csv from '../core/csv.js';
 import { pdfToLines, PdfCancelled } from '../core/pdf-text.js';
 import { extractTransactions, extractPayslip, looksLikeCard } from '../core/extract.js';
@@ -29,7 +29,10 @@ const isBad = (r) => !r.date || !r.cents;
 /** Move parsed rows into the encrypted draft. The ledger is not touched. */
 async function stage(rows, source, accounts = []) {
   await store.update((d) => {
-    for (const a of accounts) d.accounts[a.id] ??= a; // keeps a name the user has edited
+    for (const a of accounts) {
+      const known = d.accounts[a.id] ??= a; // keeps a name the user has edited
+      if (a.cycle) known.cycle ??= a.cycle;
+    }
     const compiled = compileRules(d.rules);
     const fresh = rows.map(({ balance, ...r }) => ({ ...r, id: crypto.randomUUID(), source, ...(r.category ? {} : categorise(r, d.rules, compiled)) }));
     const all = markDuplicates([...d.draft, ...fresh], d.transactions);
@@ -71,6 +74,7 @@ async function handleFile(file, go) {
       else if (r.reconcile) notices.push(['warn', `The rows are off by ${formatMoney(Math.abs(r.reconcile.difference), store.state().settings.currency)} against the statement’s closing balance. A row is missing, extra or misread.`]);
       else notices.push(['warn', `PDF rows are heuristic guesses. Compare the row count (${r.rows.length}) and totals with the statement.`]);
       if (r.skipped && !r.reconcile?.ok) notices.push(['info', `${r.skipped} line${r.skipped > 1 ? 's' : ''} with an amount did not look like a transaction (totals, balances) and ${r.skipped > 1 ? 'were' : 'was'} left out.`]);
+      if (r.due) notices.push(['info', `Counted in ${monthLabel(r.due.slice(0, 7), true)}, when this bill is due (${r.due}${r.dueEstimated ? ', estimated' : ''}).`]);
       const latest = r.rows.map((x) => x.date).filter(Boolean).sort().at(-1);
       if (latest && (latest > today() || daysBetween(latest, today()) > 400)) {
         notices.push(['warn', `These rows run up to ${latest}. Check that the year is right.`]);
@@ -226,7 +230,7 @@ async function cashDialog() {
 /** Duplicates that can still teach the ledger something: which card it was. */
 function repairs(d) {
   const byId = new Map(d.transactions.map((t) => [t.id, t]));
-  return d.draft.filter((r) => !r.include && r.matchId && r.accountId).map((r) => [r, byId.get(r.matchId)]).filter(([, t]) => t && !t.accountId);
+  return d.draft.filter((r) => !r.include && r.matchId && r.accountId).map((r) => [r, byId.get(r.matchId)]).filter(([, t]) => t && (!t.accountId || !t.payMonth));
 }
 
 /** One line per card or account found in the draft, so it can be corrected. */
@@ -329,7 +333,7 @@ function stagingView(data, go) {
     if (lost && !await confirmDialog('Leave rows out?', `${lost} unselected row${lost > 1 ? 's are' : ' is'} not a duplicate and will be discarded.`, 'Commit without them')) return;
     const { n, fixed } = await store.update((d) => {
       const fixes = repairs(d);
-      for (const [r, t] of fixes) Object.assign(t, { accountId: r.accountId }, r.dup === 'near' ? { date: r.date, description: r.description } : {});
+      for (const [r, t] of fixes) Object.assign(t, { accountId: t.accountId ?? r.accountId }, r.payMonth ? { payMonth: r.payMonth } : {}, r.dup === 'near' ? { date: r.date, description: r.description } : {});
       const on = d.draft.filter((r) => r.include && !isBad(r));
       const at = new Date().toISOString();
       const batches = new Map();
@@ -337,8 +341,8 @@ function stagingView(data, go) {
         if (!batches.has(r.source)) batches.set(r.source, { id: crypto.randomUUID(), name: r.source, at, count: 0 });
         const b = batches.get(r.source);
         b.count++;
-        const { id, date, description, cents, account, category, catSource, payslip, accountId } = r;
-        d.transactions.push({ id, date, description, cents, account, category, catSource, batch: b.id, ...(payslip ? { payslip } : {}), ...(accountId ? { accountId } : {}) });
+        const { id, date, description, cents, account, category, catSource, payslip, accountId, payMonth } = r;
+        d.transactions.push({ id, date, description, cents, account, category, catSource, batch: b.id, ...(payslip ? { payslip } : {}), ...(accountId ? { accountId } : {}), ...(payMonth ? { payMonth } : {}) });
       }
       if (fixes.length) d.transactions = recategorise(d.transactions, d.rules).transactions;
       d.batches.push(...batches.values());
