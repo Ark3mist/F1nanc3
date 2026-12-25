@@ -1,5 +1,5 @@
 import { daysBetween, monthOf } from './dates.js';
-import { DEBT, NON_SPEND } from './rules.js';
+import { DEBT, NON_SPEND, SEVEN_ELEVEN } from './rules.js';
 
 const median = (xs) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -34,7 +34,7 @@ function cadenceOf(dates) {
 
 // Places people simply visit often. A fixed fee there repeats to the cent, so
 // a varying amount is a habit, not a commitment.
-const HABIT = new Set(['Groceries', 'Dining & Food', 'Transport & Fuel', 'Shopping', 'Healthcare']);
+const HABIT = new Set(['Groceries', 'Dining & Food', 'Transport & Fuel', 'Shopping', 'Healthcare', SEVEN_ELEVEN]);
 
 const COUNTER = /\b(\d{1,2})\s*(?:\/|OF)\s*(\d{1,2})\b/i;
 const PLAN = /INSTAL|EPP|EZYPAY|FLEXIPAY|PAYMENT PLAN|PAYLATER|ATOME/i;

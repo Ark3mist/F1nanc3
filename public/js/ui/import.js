@@ -3,7 +3,7 @@ import { parseAmount, formatMoney, formatNumber, toInput } from '../core/money.j
 import { today } from '../core/dates.js';
 import * as csv from '../core/csv.js';
 import { pdfToLines, PdfCancelled } from '../core/pdf-text.js';
-import { extractTransactions, extractPayslip } from '../core/extract.js';
+import { extractTransactions, extractPayslip, looksLikeCard } from '../core/extract.js';
 import { markDuplicates } from '../core/dedupe.js';
 import { CATEGORIES, categorise, compileRules } from '../core/rules.js';
 import * as store from '../store.js';
@@ -13,7 +13,7 @@ const MAX_BYTES = 25 * 1024 * 1024;
 const FLAGS = {
   'bad-date': ['Date not readable', 'bad'], 'bad-amount': ['Amount not readable', 'bad'],
   'ambiguous-date': ['Day/month unclear', 'warn'], 'guessed-year': ['Year guessed', 'warn'],
-  'guessed-sign': ['In/out guessed', 'warn'], 'no-description': ['No description', 'warn'],
+  'guessed-sign': ['In/out guessed', 'warn'], 'statement-date': ['Statement date used', 'warn'], 'no-description': ['No description', 'warn'],
   'payslip-mismatch': ['Gross − deductions ≠ net', 'warn'],
 };
 let docType = 'bank';
@@ -56,10 +56,16 @@ async function handleFile(file, go) {
     if (!pages.flat().length) throw new Error('This PDF contains no text. It is probably a scan. Use the CSV export instead.');
     if (docType === 'payslip') await payslipDialog(extractPayslip(pages.flat()), file.name);
     else {
+      if (docType === 'bank' && looksLikeCard(pages.flat())) {
+        docType = 'card';
+        notices.push(['info', 'This is a credit card statement, so it was read as one.']);
+      }
       const r = extractTransactions(pages, docType, { fallbackYear: new Date().getFullYear() });
       if (!r.rows.length) throw new Error('No transactions recognised in this PDF. Use the CSV export instead.');
-      notices.push(['warn', `PDF rows are heuristic guesses. Compare the row count (${r.rows.length}) and totals with the statement.`]);
-      if (r.skipped) notices.push(['info', `${r.skipped} line${r.skipped > 1 ? 's' : ''} with an amount did not look like a transaction (totals, balances) and ${r.skipped > 1 ? 'were' : 'was'} left out.`]);
+      if (r.reconcile?.ok) notices.push(['good', `Verified: ${r.rows.length} rows add up exactly to the statement’s closing balance.`]);
+      else if (r.reconcile) notices.push(['warn', `The rows are off by ${formatMoney(Math.abs(r.reconcile.difference), store.state().settings.currency)} against the statement’s closing balance. A row is missing, extra or misread.`]);
+      else notices.push(['warn', `PDF rows are heuristic guesses. Compare the row count (${r.rows.length}) and totals with the statement.`]);
+      if (r.skipped && !r.reconcile?.ok) notices.push(['info', `${r.skipped} line${r.skipped > 1 ? 's' : ''} with an amount did not look like a transaction (totals, balances) and ${r.skipped > 1 ? 'were' : 'was'} left out.`]);
       await stage(r.rows, file.name);
     }
     go('import');
@@ -215,7 +221,7 @@ function stagingView(data, go) {
       td(h('input', { type: 'date', 'aria-label': 'Date', value: r.date ?? '', onchange: edit(r, (t) => {
         const was = isBad(r);
         r.date = t.value || null;
-        drop(r, 'bad-date', 'ambiguous-date', 'guessed-year');
+        drop(r, 'bad-date', 'ambiguous-date', 'guessed-year', 'statement-date');
         if (!r.date) r.flags.push('bad-date'); else if (was && !isBad(r)) r.include = true;
       }) })),
       td(h('input', { class: 'wide', 'aria-label': 'Description', value: r.description, onchange: edit(r, (t) => {

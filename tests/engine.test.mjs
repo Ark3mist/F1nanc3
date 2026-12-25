@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as csv from '../public/js/core/csv.js';
 import { categorise, recategorise, suggestPattern, CATEGORIES, DEBT, INCOME, TRANSFERS, UNCATEGORIZED } from '../public/js/core/rules.js';
 import { detectRecurring, installmentProgress, merchantKey } from '../public/js/core/recurring.js';
+import { normalise } from '../public/js/core/vault-data.js';
 import { analyse, monthSummary, spikes, cutTargets } from '../public/js/core/insights.js';
 
 let id = 0;
@@ -26,6 +27,7 @@ test('built-in rules', () => {
   const cases = [
     ['JAYA GROCER BANGSAR', -1, 'bank', 'Groceries'], ['GRAB PAYLATER INST', -1, 'bank', DEBT],
     ['GRABFOOD KL', -1, 'card', 'Dining & Food'], ['GRAB*RIDE 123', -1, 'card', 'Transport & Fuel'],
+    ['1713-7-ELEVEN-KLANG MY', -1, 'card', '7-Eleven'], ['7-ELEVEN MALAYSIA SDN', -1, 'card', '7-Eleven'], ['7ELEVEN', -1, 'cash', '7-Eleven'],
     ['TNB BILL', -1, 'bank', 'Recurring / Subscriptions'], ['MALAIAN TRADING', -1, 'card', UNCATEGORIZED],
     ['PAYMENT RECEIVED - THANK YOU', 1, 'card', TRANSFERS], ['CREDIT CARD PAYMENT 55', -1, 'bank', TRANSFERS],
     ['HARVEY NORMAN INSTALMENT 03/12', -1, 'card', DEBT], ['DUITNOW TRANSFER RESTORAN ALI', -1, 'bank', 'Dining & Food'],
@@ -33,7 +35,7 @@ test('built-in rules', () => {
     ['SALARY ACME', 1, 'bank', INCOME], ['INTEREST CREDIT', 1, 'bank', INCOME], ['H&M PAVILION', -1, 'card', 'Shopping'],
   ];
   for (const [d, sign, account, want] of cases) assert.equal(categorise({ description: d, cents: sign * 100, account }).category, want, d);
-  assert.equal(CATEGORIES.length, 10);
+  assert.equal(CATEGORIES.length, 11);
 });
 
 test('user rules win, apply retroactively, and respect manual edits', () => {
@@ -112,4 +114,15 @@ test('full analysis of November sample data', () => {
   assert.equal(a.summary.debt, 165000 + 24900);
   assert.equal(a.outstanding, 5 * 24900);
   assert.equal(analyse(ledger(), '2026-10', settings).penalties.length, 2);
+});
+
+test('older vaults gain the 7-Eleven category without touching manual choices', () => {
+  const old = { v: 1, rules: [], settings: { currency: 'MYR', discretionary: ['Shopping'] }, transactions: [
+    { id: 'a', date: '2026-01-01', description: '7-ELEVEN KL', cents: -500, account: 'card', category: UNCATEGORIZED, catSource: 'none' },
+    { id: 'b', date: '2026-01-01', description: '7-ELEVEN KL', cents: -500, account: 'card', category: 'Groceries', catSource: 'manual' }] };
+  const v2 = normalise(old);
+  assert.deepEqual(v2.transactions.map((t) => t.category), ['7-Eleven', 'Groceries']);
+  assert.deepEqual(v2.settings.discretionary, ['Shopping', '7-Eleven']);
+  v2.settings.discretionary = [];
+  assert.deepEqual(normalise(v2).settings.discretionary, [], 'migrates once only');
 });

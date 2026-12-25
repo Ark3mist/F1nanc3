@@ -1,4 +1,5 @@
 // Encrypted persistence. Plaintext exists only in this module's `data`.
+import { blank, normalise } from './core/vault-data.js';
 import { createSession, seal, open, validateEnvelope, VaultError } from './core/crypto.js';
 
 const DB = 'f1nanc3';
@@ -12,12 +13,6 @@ let queue = Promise.resolve();
 let failure = null;
 const listeners = new Set();
 const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('f1nanc3') : null;
-
-const blank = () => ({
-  v: 1, transactions: [], rules: [], presets: {}, batches: [], draft: [],
-  settings: { currency: 'MYR', discretionary: ['Dining & Food', 'Shopping', 'Recurring / Subscriptions'], lastExport: null },
-});
-const normalise = (d) => ({ ...blank(), ...d, settings: { ...blank().settings, ...d.settings } });
 
 function openDb() {
   return new Promise((resolve, reject) => {

@@ -1,27 +1,39 @@
 // Regex heuristics that turn statement text into staged rows. This is a guess
 // by nature, so every row carries flags and nothing is committed unreviewed.
 import { parseAmount } from './money.js';
-import { parseDate, detectDateOrder } from './dates.js';
+import { parseDate, detectDateOrder, daysBetween } from './dates.js';
 
 const MON = '(?:jan|feb|mar|mac|apr|may|mei|jun|jul|aug|ogos?|sep|sept|oct|okt|nov|dec|dis)[a-z]*';
 const DATE = `(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[-/ ]?${MON}(?:[-/ ,]*20\\d{2}|[-/]?\\d{2}(?![\\d.,:/-]))?|\\d{1,2}[/-]\\d{1,2}(?:[/-](?:20\\d{2}|\\d{2}))?)(?![\\d.,/])`;
 const LINE_DATE = new RegExp(`^(${DATE})\\s+(.*)$`, 'i');
 const FULL_DATE = new RegExp(`\\b(\\d{1,2}[-/ ]${MON}[-/ ,]*20\\d{2}|\\d{1,2}[/-]\\d{1,2}[/-](?:20)?\\d{2}|20\\d{2}-\\d{2}-\\d{2})\\b`, 'gi');
 const AMOUNT = /(?<![\d.,/])[-+(]?\s?(?:RM|MYR|\$)?\s?(?:\d{1,3}(?:,\d{3})+|\d*)\.\d{2}(?![\d/%.])\)?(?:\s?(?:CR|DR)\b|[-+](?!\d))?/gi;
-const NOT_A_ROW = /(opening|closing|previous|beginning|ending|outstanding|current|new) balance|balance (b\/?f|c\/?f|brought|carried)|baki (awal|akhir)|credit limit|payment due|minimum (payment|amount) due|statement (date|period)|sub-?total|^\W*total|^\W*jumlah/i;
+const NOT_A_ROW = /(opening|closing|previous|beginning|ending|outstanding|current|new|statement) balance|balance (b\/?f|c\/?f|brought|carried)|baki (awal|akhir)|credit limit|payment due|minimum (payment|amount) due|statement (date|period)|sub-?total|^\W*total|^\W*jumlah/i;
 const OPENING = /(opening|previous|beginning) balance|balance (b\/?f|brought)|baki awal/i;
+const CLOSING = /(statement|closing|ending|new) balance|baki akhir/i;
+const PENALTY = /finance charge|interest charge|late (payment )?(charge|fee)/i;
+
+/** Statement titles are explicit, so a wrong choice in the UI can be corrected. */
+export const looksLikeCard = (lines) => lines.slice(0, 15).some((l) => /credit card statement|penyata kad kredit/i.test(l));
 
 /** A date without a year belongs to the last such month before the statement date. */
 function yearInference(lines) {
   let text = lines.filter((l) => /statement|tarikh penyata|period/i.test(l)).join(' ');
   if (!text.match(FULL_DATE)) text = lines.slice(0, 60).join(' ');
-  const found = [...text.matchAll(FULL_DATE)].map((m) => parseDate(m[1])).filter(Boolean).sort();
-  if (!found.length) return { known: false, infer: null };
-  const [y, m] = found.at(-1).split('-').map(Number);
-  return { known: true, infer: (mon) => (mon > m ? y - 1 : y) };
+  const found = [...text.matchAll(FULL_DATE)].map((m) => parseDate(m[1])).filter(Boolean);
+  if (!found.length) return { known: false, infer: null, date: null };
+  // The statement date is printed first. Later dates count only when close to it
+  // (period end, due date), so an advert's "until June 2027" cannot set the year.
+  const near = found.filter((d) => Math.abs(daysBetween(found[0], d)) <= 45).sort();
+  const [y, m] = near.at(-1).split('-').map(Number);
+  return { known: true, date: found[0], infer: (mon) => (mon > m ? y - 1 : y) };
 }
 
-/** @returns {{rows: object[], skipped: number, yearKnown: boolean}} */
+/**
+ * `reconcile` compares the rows with the statement's own opening and closing
+ * balance. When it is ok, no row is missing and no amount or sign is wrong.
+ * @returns {{rows: object[], skipped: number, yearKnown: boolean, reconcile: ?{ok: boolean, difference: number}}}
+ */
 export function extractTransactions(pages, account, { fallbackYear } = {}) {
   const lines = pages.flat();
   const year = yearInference(lines);
@@ -31,6 +43,9 @@ export function extractTransactions(pages, account, { fallbackYear } = {}) {
   const rows = [];
   let balance = null;
   let skipped = 0;
+  const openings = [];
+  const closings = [];
+  let inTable = false; // between an opening and a closing balance
   let open = null; // last row, while it may still gain description lines
 
   for (const page of pages) {
@@ -38,20 +53,37 @@ export function extractTransactions(pages, account, { fallbackYear } = {}) {
     for (const line of page) {
       const amounts = [...line.matchAll(AMOUNT)];
       if (NOT_A_ROW.test(line)) {
-        if (OPENING.test(line) && amounts.length) balance = signed(parseAmount(amounts.at(-1)[0]), 'CR');
+        const last = amounts.at(-1);
+        const atEnd = last && !line.slice(last.index + last[0].length).trim();
+        // A card balance is money owed, so an unmarked figure is positive debt.
+        const value = last && signed(parseAmount(last[0]), account === 'card' ? 'DR' : 'CR');
+        if (OPENING.test(line) && atEnd) { balance = value; openings.push(value); inTable = true; }
+        else if (CLOSING.test(line) && atEnd && inTable) { closings.push(value); inTable = false; }
         else if (amounts.length) skipped++;
         open = null;
         continue;
       }
       const m = line.match(LINE_DATE);
+      if (!m && account === 'card' && inTable && amounts.length && PENALTY.test(line)) {
+        // Charges are printed under the table without a date of their own.
+        const tail = trailingAmounts(line, amounts);
+        const a = parseAmount(tail.at(-1)[0]);
+        if (a?.cents) {
+          rows.push({ date: year.date, description: line.slice(0, tail[0].index).trim(), account, balance: null,
+            cents: a.marker === 'CR' ? Math.abs(a.cents) : -Math.abs(a.cents), flags: [year.date ? 'statement-date' : 'bad-date'] });
+        }
+        open = null;
+        continue;
+      }
       if (!m || !amounts.length) {
-        if (!m && !amounts.length && open && open.extra < 2 && line.length < 60 && !/page|muka|statement|account/i.test(line)) {
+        // Card rows fit on one line. What follows is adverts or FX details.
+        if (account !== 'card' && !m && !amounts.length && open && open.extra < 2 && line.length < 60 && !/page|muka|statement|account/i.test(line)) {
           open.row.description = `${open.row.description} ${line}`.trim();
           open.extra++;
         } else if (amounts.length) { skipped++; open = null; } else open = null;
         continue;
       }
-      const date = parseDate(m[1], { order: order.order, inferYear: infer });
+      let date = parseDate(m[1], { order: order.order, inferYear: infer });
       const flags = [];
       if (!date) flags.push('bad-date');
       else if (order.ambiguous && !new RegExp(MON, 'i').test(m[1])) flags.push('ambiguous-date');
@@ -62,7 +94,12 @@ export function extractTransactions(pages, account, { fallbackYear } = {}) {
       const offset = line.length - m[2].length;
       let description = line.slice(offset, tail[0].index);
       const second = description.match(LINE_DATE); // transaction date next to posting date
-      if (second) description = second[2];
+      if (second) {
+        description = second[2];
+        // Banks differ on which date comes first. The purchase is the earlier one.
+        const other = parseDate(second[1], { order: order.order, inferYear: infer });
+        if (date && other && other < date && daysBetween(other, date) <= 60) date = other;
+      }
       else if (new RegExp(`^${DATE}\\s*$`, 'i').test(description)) description = '';
       // "25 NOV 26 SHOP": a spaced two-digit year is only a year if it is this year.
       // Otherwise "25 NOV 99 SPEEDMART" would land in 2099.
@@ -98,7 +135,20 @@ export function extractTransactions(pages, account, { fallbackYear } = {}) {
     }
   }
   for (const r of rows) if (r.description) r.flags = r.flags.filter((f) => f !== 'no-description');
-  return { rows, skipped, yearKnown: year.known };
+  return { rows, skipped, yearKnown: year.known, reconcile: reconcile(rows, openings, closings, account) };
+}
+
+function reconcile(rows, openings, closings, account) {
+  if (!openings.length || !closings.length) return null;
+  const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+  const moved = sum(rows.map((r) => r.cents ?? 0));
+  // One card statement can hold several cards, each with its own balances.
+  // Bank statements instead repeat a brought-forward balance on every page.
+  const difference = account === 'card'
+    ? sum(closings) - (sum(openings) - moved)
+    : closings.at(-1) - (openings[0] + moved);
+  if (account === 'card' && openings.length !== closings.length) return null;
+  return { ok: difference === 0, difference };
 }
 
 function signed(a, positiveMarker) {

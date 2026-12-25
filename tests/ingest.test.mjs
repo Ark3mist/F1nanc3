@@ -5,7 +5,7 @@ import { parseAmount } from '../public/js/core/money.js';
 import { parseDate, detectDateOrder, addMonths } from '../public/js/core/dates.js';
 import * as csv from '../public/js/core/csv.js';
 import { markDuplicates } from '../public/js/core/dedupe.js';
-import { extractTransactions, extractPayslip } from '../public/js/core/extract.js';
+import { extractTransactions, extractPayslip, looksLikeCard } from '../public/js/core/extract.js';
 import { pdfToLines, PdfCancelled } from '../public/js/core/pdf-text.js';
 
 const sample = (n) => readFileSync(new URL(`../sample_data/${n}`, import.meta.url));
@@ -80,8 +80,9 @@ test('duplicates: re-import rejected, genuine repeats kept', () => {
 
 test('bank PDF: sign from balance arithmetic, year rollover, continuation line', async () => {
   const pages = await pdfToLines(new Uint8Array(sample('dummy_bank.pdf')));
-  const { rows, yearKnown } = extractTransactions(pages, 'bank');
+  const { rows, yearKnown, reconcile } = extractTransactions(pages, 'bank');
   assert.equal(yearKnown, true);
+  assert.deepEqual(reconcile, { ok: true, difference: 0 });
   assert.deepEqual(rows.map((r) => [r.date, r.description, r.cents, r.flags]), [
     ['2026-12-28', 'SALARY ACME AIR SDN BHD', 850000, []],
     ['2027-01-02', 'HOUSING LOAN REPAYMENT', -165000, []],
@@ -93,7 +94,7 @@ test('bank PDF: sign from balance arithmetic, year rollover, continuation line',
 test('card PDF: two date columns, FX row, CR payment, summary lines ignored', async () => {
   const { rows } = extractTransactions(await pdfToLines(new Uint8Array(sample('dummy_cc_statement.pdf'))), 'card');
   assert.deepEqual(rows.map((r) => [r.date, r.cents]), [
-    ['2026-11-22', -5490], ['2026-11-25', -4485], ['2026-12-01', 160000], ['2026-12-15', -4185]]);
+    ['2026-11-21', -5490], ['2026-11-24', -4485], ['2026-11-30', 160000], ['2026-12-15', -4185]]);
   assert.equal(rows[0].description, 'NETFLIX.COM');
 });
 
@@ -124,4 +125,35 @@ test('spaced two-digit numbers after a date are not mistaken for years', () => {
   const { rows } = extractTransactions([page], 'card');
   assert.deepEqual(rows.map((r) => [r.date, r.description]), [
     ['2026-11-25', '99 SPEEDMART 0231'], ['2026-11-26', 'KFC KLCC'], ['2026-11-27', 'SHELL']]);
+});
+
+// Layout modelled on a Malaysian bilingual card statement. All data is made up.
+const cardPages = (charge, closing) => [
+  ['CREDIT CARD STATEMENT / PENYATA KAD KREDIT', 'MY 09 JAN 2026 29 JAN 2026', '0000-0000 WORLD CARD 20,000.00 75.00 5.00', 'Statement Balance (RM)'],
+  ['Posting Date Transaction Date Transaction Description Amount (RM)', 'PREVIOUS BALANCE 100.00',
+    '13 DEC 04 DEC BUS/MRT 111222333 SINGAPORE SG 15.00', '702SINGAPORE DOLLAR 4.60',
+    '02 JAN 31 DEC 1713-7-ELEVEN-KLANG MY 10.00', 'Get 14% OFF all courses. Now till 30 June 2027 @', 'website > Search',
+    '03 JAN 03 JAN TRANSFER / TOP-UP THANK YOU 100.00 CR', 'FROM SAMPLE PERSON', 'CONTINUED ON NEXT PAGE..'],
+  ['08 JAN 06 JAN SAMPLE KITCHEN 50.00', charge, `STATEMENT BALANCE ${closing}`,
+    '**Cash advance fee: 1% or a minimum of RM4.11', 'Finance charge for retail transaction 1.25% per month'],
+];
+
+test('bilingual card PDF: purchase dates, clean descriptions, balance proof', () => {
+  const pages = cardPages('CURRENT MONTH FINANCE CHARGES RATE 17.00%', '75.00');
+  assert.equal(looksLikeCard(pages.flat()), true);
+  const { rows, reconcile } = extractTransactions(pages, 'card');
+  assert.deepEqual(rows.map((r) => [r.date, r.description, r.cents, r.flags]), [
+    ['2025-12-04', 'BUS/MRT 111222333 SINGAPORE SG', -1500, []],
+    ['2025-12-31', '1713-7-ELEVEN-KLANG MY', -1000, []],
+    ['2026-01-03', 'TRANSFER / TOP-UP THANK YOU', 10000, []],
+    ['2026-01-06', 'SAMPLE KITCHEN', -5000, []]]);
+  assert.deepEqual(reconcile, { ok: true, difference: 0 });
+});
+
+test('undated finance charge becomes a flagged row; a lost row breaks the proof', () => {
+  const pages = cardPages('CURRENT MONTH FINANCE CHARGES RATE 17.00% 7.25', '82.25');
+  const r = extractTransactions(pages, 'card');
+  assert.deepEqual([r.rows.at(-1).cents, r.rows.at(-1).flags, r.reconcile.ok], [-725, ['statement-date'], true]);
+  pages[2].shift();
+  assert.deepEqual(extractTransactions(pages, 'card').reconcile, { ok: false, difference: 5000 });
 });

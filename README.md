@@ -57,8 +57,10 @@ tests/             unit tests and e2e/smoke.mjs
 - **A payslip and its bank credit count once** when they are within 1.00 and 10 days of each other.
 - **Unidentified money in is not income** until you categorise it.
 - **Duplicates** match on date, amount and description. They are counted, so two real identical purchases on one day both survive.
-- **Recurring** means regular monthly, quarterly or annual spacing with amounts within 25% of the median. Groceries, dining, fuel, shopping and healthcare must repeat to the cent.
+- **Recurring** means regular monthly, quarterly or annual spacing with amounts within 25% of the median. Groceries, dining, 7-Eleven, fuel, shopping and healthcare must repeat to the cent.
 - **Spike alerts** need data in each of the three previous months.
+- **PDF balance check:** if the statement prints opening and closing balances, the imported rows must add up to them exactly. The review screen says so, or shows the difference.
+- **Card PDFs** use the purchase date, not the posting date.
 - **CSV balance check:** if the file has a running balance, every row is checked against it. This catches swapped signs and missing rows.
 
 ## Security
