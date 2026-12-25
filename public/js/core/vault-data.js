@@ -5,8 +5,8 @@ import { recategorise, SEVEN_ELEVEN } from './rules.js';
 const VERSION = 4;
 
 export const blank = () => ({
-  v: VERSION, transactions: [], rules: [], presets: {}, batches: [], draft: [], commitments: [], accounts: {},
-  settings: { currency: 'MYR', discretionary: ['Dining & Food', SEVEN_ELEVEN, 'Shopping', 'Recurring / Subscriptions'], cardMonth: 'due', lastExport: null },
+  v: VERSION, transactions: [], rules: [], presets: {}, batches: [], draft: [], commitments: [], accounts: {}, pots: [],
+  settings: { currency: 'MYR', categories: [], discretionary: ['Dining & Food', SEVEN_ELEVEN, 'Shopping', 'Recurring / Subscriptions'], cardMonth: 'due', lastExport: null },
 });
 
 // The first release joined this footer line to the row above it, which turned

@@ -189,3 +189,10 @@ dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--s
 .advice { margin: 0; padding-left: 1.3rem; display: grid; gap: .9rem; } .advice p { margin: .1rem 0 .3rem; color: var(--ink2); font-size: .9rem; } .gaps { margin: .4rem 0 0; padding-left: 1.1rem; display: grid; gap: .4rem; } tr.total td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--axis); }
 @media (min-width: 768px) and (max-width: 1023px) { .bento { grid-template: "s b" auto "t b" 1fr "v v" auto "i i" auto / 1fr 1fr; } .bento .verdict { grid-area: v; } }
 .row > h1 { border: 0; padding: 0; margin: 0; }
+
+/* savings, shortcut */
+.account.static { border: 1px solid var(--line); cursor: default; } .neg { fill: var(--bad); }
+.meter { height: 8px; border-radius: 99px; background: #0f3d30; margin: .4rem 0 .2rem; overflow: hidden; } .meter span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.to-savings { display: flex; align-items: center; gap: .5rem; width: 100%; justify-content: center; margin-top: .9rem; } .to-savings .icon-svg { width: 20px; height: 20px; color: var(--accent); }
+.quick { margin: .6rem 0; } .quick .row { flex-wrap: nowrap; } .quick input { flex: 1; min-width: 0; } .end-tight { justify-content: flex-end; flex-wrap: nowrap; gap: .4rem; }
+@media (min-width: 1280px) { .filters { flex-wrap: wrap; } .filters input[type=search] { flex: 1 1 100%; } }

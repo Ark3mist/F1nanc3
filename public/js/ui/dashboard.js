@@ -64,7 +64,8 @@ export function render({ data, go, stale, wide }) {
     h('div', { class: 'split' },
       h('div', { class: 'tile' }, h('span', null, 'Income: ', h('strong', null, $(s.income))), h('small', null, incomeFrom.length ? `from ${list(incomeFrom)}` : 'none recorded')),
       h('div', { class: 'tile' }, h('span', null, 'Expenses: ', h('strong', null, $(s.expense))), h('small', null, expenseFrom.length ? `from ${list(expenseFrom)}` : 'none recorded'))),
-    h('details', null, h('summary', null, 'Six-month cashflow'), cashflowChart(a.trend, cur)));
+    h('details', null, h('summary', null, 'Six-month cashflow'), cashflowChart(a.trend, cur)),
+    h('button', { class: 'to-savings', onclick: () => go('savings') }, icon('savings'), 'See savings over time'));
 
   /* ---------- 2. spending breakdown ---------- */
   const groups = grouped(s.byCategory);

@@ -95,3 +95,25 @@ export function cashflowChart(trend, currency) {
       table(['Month', { label: 'Income', num: 1 }, { label: 'Expenses', num: 1 }, { label: 'Net', num: 1 }],
         trend.map((t) => h('tr', null, td(monthLabel(t.month, true)), num(formatNumber(t.income)), num(formatNumber(t.expense)), num(formatNumber(t.net)))))));
 }
+
+/** One value a month, above or below zero. The sign is shown by position, colour and label. */
+export function savingsChart(months, currency) {
+  const [W, H, B, T] = [340, 180, 22, 16];
+  const top = Math.max(0, ...months.map((m) => m.net));
+  const low = Math.min(0, ...months.map((m) => m.net));
+  const span = top - low || 1;
+  const y = (v) => T + ((top - v) / span) * (H - T - B - (low < 0 ? 12 : 0));
+  const band = W / months.length;
+  const bw = Math.min(24, band * 0.5);
+  return h('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Money left over each month. Full figures are in the table below.' },
+    months.map((m, i) => {
+      const cx = band * (i + 0.5);
+      const up = m.net >= 0;
+      const hgt = Math.max(1, Math.abs(y(m.net) - y(0)));
+      return hover(h('g', { class: 'band', tabindex: '0' }, h('rect', { x: cx - band / 2, y: 0, width: band, height: H, class: 'hit' }),
+        up ? column(cx - bw / 2, y(m.net), bw, hgt, 's1') : h('rect', { x: cx - bw / 2, y: y(0), width: bw, height: hgt, rx: 2, class: 'neg' }),
+        months.length <= 6 && h('text', { x: cx, y: up ? y(m.net) - 4 : y(m.net) + 12, 'text-anchor': 'middle' }, `${up ? '' : '\u2212'}${formatNumber(Math.abs(m.net), { decimals: 0 })}`),
+        (months.length <= 8 || i % 2 === 0) && h('text', { x: cx, y: H - 5, 'text-anchor': 'middle' }, monthLabel(m.month))),
+      [monthLabel(m.month, true), `${up ? 'Left over' : 'Shortfall'} ${formatMoney(Math.abs(m.net), currency)}`]);
+    }), h('line', { x1: 0, x2: W, y1: y(0), y2: y(0), class: 'axis' }));
+}

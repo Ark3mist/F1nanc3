@@ -115,7 +115,7 @@ try {
     await page.getByLabel('Search').fill('XQZ');
     await page.getByRole('button', { name: 'XQZ TRADING 4471' }).first().click();
     await page.getByText('Matches 4 of 127').waitFor();
-    await page.getByRole('dialog').getByLabel('Category').selectOption('Shopping');
+    await page.getByRole('dialog').locator('[name=category]').selectOption('Shopping');
     await page.getByRole('button', { name: 'Save and apply' }).click();
     await page.getByText('4 transactions recategorised').waitFor();
     await page.getByLabel('Search').fill('');
@@ -279,9 +279,57 @@ try {
     await page.locator('.arc').waitFor();
   });
 
+  await step('ledger sorts by cost in both directions', async () => {
+    await tab('Ledger');
+    await page.getByText('Group by card').click();
+    const amounts = async () => (await page.locator('.ledger td.num').allInnerTexts()).slice(0, 40).map((t) => Number(t.replace(/[+,]/g, '').replace('\u2212', '-')));
+    await page.getByLabel('Sort').selectOption({ label: 'Costliest first' });
+    const high = await amounts();
+    assert.deepEqual(high, [...high].sort((x, y) => x - y));
+    assert.equal(high[0], -1820);
+    await page.getByLabel('Sort').selectOption({ label: 'Cheapest first' });
+    const low = await amounts();
+    assert.ok(low[0] < 0);
+    assert.deepEqual(low, [...low].sort((x, y) => y - x));
+    await page.getByLabel('Sort').selectOption({ label: 'Newest first' });
+    await page.getByText('Group by card').click();
+  });
+
+  await step('SHELL = Petrol makes a category, recategorises and is remembered', async () => {
+    await tab('Vault & Rules');
+    await page.getByLabel('Merchant = category').fill('SHELL = Petrol');
+    await page.getByRole('button', { name: 'Remember' }).click();
+    await page.getByText('Remembered: SHELL is Petrol. 5 transactions changed.').waitFor();
+    await tab('Ledger');
+    await page.getByLabel('Category', { exact: true }).selectOption('Petrol');
+    await page.getByText('5 transactions. In').waitFor();
+    await page.getByLabel('Category', { exact: true }).selectOption('');
+    await tab('Dashboard');
+    await page.getByLabel('Month', { exact: true }).selectOption('2026-11');
+    await page.getByText(/All \d+ categories/).click();
+    await page.getByRole('button', { name: 'Petrol', exact: true }).waitFor();
+  });
+
+  await step('savings: history, and a pot with a monthly plan', async () => {
+    await page.getByRole('button', { name: 'See savings over time' }).click();
+    await page.getByRole('heading', { name: 'Savings', exact: true }).waitFor();
+    await page.getByText('5 months with income').waitFor();
+    assert.match(await page.locator('.account', { hasText: 'Moved to savings' }).innerText(), /5,000\.00/);
+    await page.getByRole('button', { name: 'Add savings pot' }).click();
+    await page.getByRole('dialog').getByLabel('Name').fill('Emergency fund');
+    await page.getByRole('dialog').getByLabel('Saved so far').fill('2,500');
+    await page.getByRole('dialog').getByLabel('Target', { exact: false }).first().fill('10,000');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('2,500.00 of').waitFor();
+    for (const width of [360, 820, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `savings at ${width}px`);
+    }
+  });
+
   await step('phone, tablet and desktop: right navigation, no sideways scroll', async () => {
     const bar = ['Import', 'Ledger', 'Dashboard', 'Commitments', 'Vault & Rules'];
-    const side = ['Dashboard', 'Import', 'Ledger', 'Commitments', 'Vault & Rules'];
+    const side = ['Dashboard', 'Import', 'Ledger', 'Commitments', 'Savings', 'Vault & Rules'];
     for (const [width, height, order] of [[360, 740, bar], [390, 844, bar], [768, 1024, bar], [1024, 768, side], [1440, 900, side]]) {
       await page.setViewportSize({ width, height });
       await page.waitForFunction((first) => document.querySelector('nav button').textContent === first, order[0]);
@@ -299,7 +347,7 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     await tab('Ledger');
     await page.getByRole('button', { name: 'GUARDIAN PHARMACY' }).first().click();
-    await page.getByRole('dialog').getByLabel('Category').selectOption('Groceries');
+    await page.getByRole('dialog').locator('[name=category]').selectOption('Groceries');
     await page.getByRole('button', { name: 'Save category' }).click();
     await page.locator('.ledger tr', { hasText: 'GUARDIAN PHARMACY' }).first().getByText('Groceries').first().waitFor();
     await page.keyboard.press('Alt+Digit1');

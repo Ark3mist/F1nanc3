@@ -60,6 +60,8 @@ tests/             unit tests and e2e/smoke.mjs
 - **Duplicates** match on date, amount and description. They are counted, so two real identical purchases on one day both survive.
 - **Recurring** means regular monthly, quarterly or annual spacing with amounts within 25% of the median. Groceries, dining, 7-Eleven, fuel, shopping and healthcare must repeat to the cent.
 - **Spike alerts** need data in each of the three previous months.
+- **Custom categories**: type `SETEL = Petrol` under Vault & Rules. The category is created if needed and the merchant is remembered for past and future rows.
+- **Savings** separates what was left over (income minus spending) from what was seen moving to a savings account. Pot balances are entered by hand.
 - **Financial review** (`js/core/review.js`) runs fixed tests on one month and gives a verdict, an opinion and ranked advice. A "qualified" opinion lists what the ledger cannot show. The targets are common rules of thumb, not professional advice. If a payslip prints year-to-date EPF, the review can tell whether that month's pay was high or low.
 - **Commitments** (loans, family support, rent) are matched to a real statement row first: by the text you give, or by amount, within 10 days of the due day. Only an unmatched one is added, as an expected amount, in months that have data. Matched transfers count as spending.
 - **Cards** are read from the statement and rows are grouped by card. Only the last four digits are stored. Importing a PDF again labels rows saved before cards were tracked instead of duplicating them.
@@ -75,7 +77,7 @@ tests/             unit tests and e2e/smoke.mjs
 |---|---|---|
 | under 768px | Notched bottom bar | Ledger rows open an edit sheet when tapped |
 | 768 to 1023px | Floating dock | Two-column summary |
-| 1024px and up | Fixed left sidebar | `Alt+L` locks, `Alt+1` to `Alt+5` switch view |
+| 1024px and up | Fixed left sidebar | `Alt+L` locks, `Alt+1` to `Alt+6` switch view |
 
 ## Security
 

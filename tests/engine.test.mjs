@@ -8,6 +8,8 @@ import { normalise } from '../public/js/core/vault-data.js';
 import { applyCommitments, dueDate, paymentsLeft } from '../public/js/core/commitments.js';
 import { withBudgetMonth } from '../public/js/core/budget.js';
 import { payAgainstYear, review, topUpFee } from '../public/js/core/review.js';
+import { allCategories, deleteCategory, ensureCategory, parseShortcut, remember, renameCategory } from '../public/js/core/custom.js';
+import { potPlan, savingsHistory } from '../public/js/core/savings.js';
 import { analyse, monthSummary, spikes, cutTargets } from '../public/js/core/insights.js';
 
 let id = 0;
@@ -256,4 +258,44 @@ test('review: pay against the year, from EPF', () => {
 test('review: a 1% top-up fee is recognised, ordinary amounts are not', () => {
   const fee = (cents, d = 'TNG-EWALLET KL') => topUpFee({ cents, description: d });
   assert.deepEqual([fee(-10100), fee(-5050), fee(-10000), fee(-4286), fee(-10100, 'KFC')], [100, 50, 0, 0, 0]);
+});
+
+test('SETEL = Petrol creates the category, applies to the past and is remembered', () => {
+  const d = normalise({ v: 4, rules: [], settings: {}, transactions: [tx('2026-01-01', 'ECS* SETEL VENTURES', -9000), tx('2026-01-02', 'SHELL', -5000)] });
+  const { pattern, category } = parseShortcut(' SETEL = Petrol ');
+  assert.equal(remember(d, pattern, ensureCategory(d, category)), 1);
+  assert.deepEqual(d.transactions.map((t) => t.category), ['Petrol', 'Transport & Fuel']);
+  assert.equal(categorise({ description: 'SETEL KLCC', cents: -1, account: 'card' }, d.rules).category, 'Petrol', 'future rows');
+  assert.equal(ensureCategory(d, 'petrol'), 'Petrol');
+  remember(d, 'setel', 'Shopping');
+  assert.equal(d.rules.length, 1, 'same merchant replaces its rule');
+  for (const bad of ['SETEL', '= Petrol', 'SETEL =', 'a=b=c', 'S = Petrol']) assert.throws(() => parseShortcut(bad), bad);
+});
+
+test('custom categories: display names resolve, rename and delete keep data consistent', () => {
+  const d = normalise({ v: 4, rules: [], settings: {}, transactions: [tx('2026-01-01', 'SETEL', -9000)] });
+  const label = (c) => (c === 'Transport & Fuel' ? 'Transport' : c);
+  assert.equal(ensureCategory(d, 'transport', label), 'Transport & Fuel');
+  remember(d, 'SETEL', ensureCategory(d, 'Petrol', label));
+  d.settings.discretionary.push('Petrol');
+  renameCategory(d, 'Petrol', 'Fuel', label);
+  assert.deepEqual([d.transactions[0].category, d.rules[0].category, d.settings.categories, d.settings.discretionary.includes('Fuel')], ['Fuel', 'Fuel', ['Fuel'], true]);
+  assert.throws(() => renameCategory(d, 'Fuel', 'groceries', label));
+  assert.equal(allCategories(d).at(-1), UNCATEGORIZED);
+  deleteCategory(d, 'Fuel');
+  assert.deepEqual([d.transactions[0].category, d.rules, d.settings.categories], ['Transport & Fuel', [], []]);
+  assert.throws(() => ensureCategory(d, 'x'.repeat(25)));
+});
+
+test('savings history: left over and moved are separate; months without income are not totalled', () => {
+  const rows = [tx('2026-01-25', 'SALARY', 500000), tx('2026-01-05', 'KFC', -100000), tx('2026-01-26', 'TRANSFER TO SAVINGS 1', -150000), tx('2026-01-27', 'DUITNOW TRANSFER ALI', -5000),
+    tx('2026-02-05', 'KFC', -70000), tx('2026-04-05', 'KFC', -1)];
+  const s = savingsHistory(rows, [], '2026-03');
+  assert.deepEqual([s.count, s.net, s.moved, s.rate, s.averageExpense, s.months.length], [1, 400000, 150000, 0.8, 100000, 2]);
+});
+
+test('savings pot plan', () => {
+  assert.deepEqual(potPlan({ balance: 100000, target: 400000, by: '2027-02' }, '2026-12'), { remaining: 300000, progress: 0.25, months: 3, monthly: 100000, late: false });
+  assert.equal(potPlan({ balance: 5, target: 10, by: '2026-11' }, '2026-12').late, true);
+  assert.deepEqual([potPlan({ balance: 5, target: 0 }, '2026-12').progress, potPlan({ balance: 20, target: 10, by: '2027-01' }, '2026-12').remaining], [null, 0]);
 });

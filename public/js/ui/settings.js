@@ -1,6 +1,7 @@
 import { h, card, select, table, num, td, field, dialog, confirmDialog, toast, guard } from './dom.js';
 import { CATEGORIES, NON_SPEND, BUILTIN_RULES, recategorise } from '../core/rules.js';
 import { MIN_PASSPHRASE } from '../core/crypto.js';
+import { allCategories, deleteCategory, ensureCategory, parseShortcut, remember, renameCategory } from '../core/custom.js';
 import { label } from './categories.js';
 import { renameAccount } from './accounts.js';
 import { ruleDialog } from './ledger.js';
@@ -55,6 +56,35 @@ export async function wipeDevice() {
   location.reload();
 }
 
+/** "SETEL = Petrol": makes the category if needed and remembers the merchant. */
+function shortcut(again) {
+  const error = h('p', { class: 'error', role: 'alert' });
+  const input = h('input', { name: 'rule', 'aria-label': 'Merchant = category', placeholder: 'SETEL = Petrol', maxlength: 130, required: true });
+  return h('form', { class: 'quick', onsubmit: guard(async (e) => {
+    e.preventDefault();
+    error.textContent = '';
+    try {
+      const { pattern, category } = parseShortcut(input.value);
+      const r = await store.update((d) => { const c = ensureCategory(d, category, label); return { c, n: remember(d, pattern, c) }; });
+      toast(`Remembered: ${pattern} is ${label(r.c)}. ${r.n} transaction${r.n === 1 ? '' : 's'} changed.`);
+      again();
+    } catch (err) { error.textContent = err.message; }
+  }) }, h('div', { class: 'row' }, input, h('button', { type: 'submit', class: 'primary' }, 'Remember')), error);
+}
+
+function categoryCard(data, again) {
+  const ask = (title, value) => dialog({ title, submit: 'Save', body: field('Category name', h('input', { name: 'name', value, required: true, maxlength: 24 })), onSubmit: (fd) => fd.get('name').trim() });
+  return card('Your categories', data.settings.categories.length ? table(['Name', { label: 'Rows', num: 1 }, ''], data.settings.categories.map((c) => h('tr', null, td(c), num(data.transactions.filter((t) => t.category === c).length),
+    td(h('div', { class: 'row end-tight' },
+      h('button', { class: 'small', 'aria-label': `Rename ${c}`, onclick: guard(async () => { const to = await ask('Rename category', c); if (to) { await store.update((d) => renameCategory(d, c, to, label)); again(); } }) }, 'Rename'),
+      h('button', { class: 'small', 'aria-label': `Delete ${c}`, onclick: guard(async () => {
+        if (!await confirmDialog('Delete category?', `${c} and its rules are removed. Its transactions go back to your other rules.`, 'Delete')) return;
+        await store.update((d) => deleteCategory(d, c));
+        again();
+      }) }, 'Delete')))))) : h('p', { class: 'muted' }, 'None yet. Add your own, such as Petrol, Pets or Travel.'),
+  h('div', { class: 'row' }, h('button', { onclick: guard(async () => { const name = await ask('Add category', ''); if (name) { await store.update((d) => ensureCategory(d, name, label)); again(); } }) }, 'Add category')));
+}
+
 export function render({ data, go }) {
   const again = () => go('settings');
   const persisted = h('span', null, 'checking');
@@ -69,6 +99,7 @@ export function render({ data, go }) {
   return h('div', { class: 'stack' }, h('h1', null, 'Vault & Rules'), h('div', { class: 'cols settings' },
     h('div', { class: 'col' },
       card('Auto-tag rules', h('p', { class: 'muted' }, 'Your rules always beat the built-in ones. The longest match wins.'),
+        shortcut(again),
         data.rules.length ? table(['Description contains', 'Category', ''], data.rules.map((r) => h('tr', null, td(r.pattern), td(label(r.category)), td(h('div', { class: 'row' },
           h('button', { onclick: guard(async () => { if (await ruleDialog({ rule: r })) again(); }) }, 'Edit'),
           h('button', { onclick: guard(async () => {
@@ -103,11 +134,12 @@ export function render({ data, go }) {
         }) }), 'Label only. Amounts are not converted.'),
         field('Count card spending', select([['due', 'In the month the bill is due'], ['purchase', 'On the purchase date']], data.settings.cardMonth, guard(async (v) => { await store.update((d) => { d.settings.cardMonth = v; }); again(); })), 'The first shows what this month’s pay must cover.')),
       h('fieldset', { class: 'checks' }, h('legend', null, 'Discretionary categories, used for cut targets'),
-        CATEGORIES.filter((c) => !NON_SPEND.has(c)).map((c) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: data.settings.discretionary.includes(c), onchange: guard((e) => store.update((d) => {
+        allCategories(data).filter((c) => !NON_SPEND.has(c)).map((c) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: data.settings.discretionary.includes(c), onchange: guard((e) => store.update((d) => {
           const s = new Set(d.settings.discretionary);
           if (e.target.checked) s.add(c); else s.delete(c);
           d.settings.discretionary = [...s];
         })) }), label(c))))),
+      categoryCard(data, again),
       card('Passphrase and lock', h('p', { class: 'muted' }, `Locks automatically after ${AUTO_LOCK_MINUTES} minutes without activity.`), h('div', { class: 'row' }, h('button', { onclick: () => store.lock() }, 'Lock vault now'), h('button', { onclick: guard(async () => {
         const ok = await dialog({
           title: 'Change passphrase', submit: 'Change',

@@ -5,6 +5,7 @@ import * as dashboard from './ui/dashboard.js';
 import * as importer from './ui/import.js';
 import * as ledger from './ui/ledger.js';
 import * as settings from './ui/settings.js';
+import * as savings from './ui/savings.js';
 import * as review from './ui/review.js';
 import * as commitments from './ui/commitments.js';
 import { icon } from './ui/icons.js';
@@ -19,16 +20,27 @@ const TABS = {
   dashboard: { label: 'Dashboard', icon: 'dashboard', view: dashboard },
   commitments: { label: 'Commitments', icon: 'commitments', view: commitments },
   settings: { label: 'Vault & Rules', icon: 'vault', view: settings },
+  // The bottom bar holds five. Phones reach this from the dashboard.
+  savings: { label: 'Savings', icon: 'savings', view: savings, under: 'dashboard' },
 };
+const BAR = Object.keys(TABS).filter((k) => k !== 'savings');
 /** Pages reached from another page. `under` is the tab shown as current. */
 const PAGES = { ...TABS, review: { view: review, under: 'dashboard' } };
-const SIDEBAR = ['dashboard', 'import', 'ledger', 'commitments', 'settings'];
+const SIDEBAR = ['dashboard', 'import', 'ledger', 'commitments', 'savings', 'settings'];
 let tab = 'dashboard';
 
+let tabButtons = {};
 /** Real DOM order, so keyboard focus follows what is on screen. */
 function orderNav() {
   const nav = document.querySelector('nav');
-  nav?.append(...(wide.matches ? SIDEBAR : Object.keys(TABS)).map((k) => nav.querySelector(`[data-tab=${k}]`)));
+  if (!nav) return;
+  const shown = wide.matches ? SIDEBAR : BAR;
+  const current = shown.includes(tab) ? tab : PAGES[tab].under;
+  for (const [k, el] of Object.entries(tabButtons)) {
+    if (k === current) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
+    if (!shown.includes(k)) el.remove();
+  }
+  nav.append(...shown.map((k) => tabButtons[k]));
 }
 
 /* ---------- lock screen ---------- */
@@ -71,6 +83,9 @@ function go(name, filter) {
   tab = name;
   const data = store.state();
   const stale = data.transactions.length > 0 && (!data.settings.lastExport || Date.now() - Date.parse(data.settings.lastExport) > 30 * 86400000);
+  tabButtons = Object.fromEntries(Object.entries(TABS).map(([k, t]) => [k, h('button', { 'data-tab': k, class: k === 'dashboard' ? 'center' : null, onclick: () => go(k) },
+    h('span', { class: 'nav-icon' }, icon(t.icon), k === 'settings' && stale && h('i', { class: 'dot', title: 'Backup due' })),
+    h('span', { class: 'nav-label' }, t.label))]));
   const lockButton = (cls) => h('button', { class: cls, title: 'Lock the vault now', 'aria-label': 'AES-GCM Encrypted. Lock vault', onclick: () => store.lock() }, icon('lock'), 'AES-GCM Encrypted');
   root.replaceChildren(h('div', { class: 'shell' },
     h('div', { class: 'side' },
@@ -78,11 +93,8 @@ function go(name, filter) {
         h('div', { class: 'pills' }, h('span', { class: 'pill live' }, h('i'), 'DEVICE ONLY • 100% OFFLINE'), lockButton('pill'))),
       h('nav', { 'aria-label': 'Main' },
         h('div', { class: 'nav-bg', 'aria-hidden': 'true' }, h('span'),
-          h('svg', { viewBox: '0 0 132 100', preserveAspectRatio: 'none' }, h('path', { class: 'nav-fill', d: 'M0,26C26,26 30,1 66,1S106,26 132,26V100H0Z' }), h('path', { class: 'nav-line', d: 'M0,26C26,26 30,1 66,1S106,26 132,26' })), h('span')),
-        Object.entries(TABS).map(([k, t]) => h('button', { 'data-tab': k, class: k === 'dashboard' ? 'center' : null, 'aria-current': k === (PAGES[tab].under ?? tab) ? 'page' : null, onclick: () => go(k) },
-          h('span', { class: 'nav-icon' }, icon(t.icon), k === 'settings' && stale && h('i', { class: 'dot', title: 'Backup due' })),
-          h('span', { class: 'nav-label' }, t.label)))),
-      h('div', { class: 'side-foot' }, lockButton('lock-side'), h('small', null, h('kbd', null, 'Alt+L'), ' lock  ', h('kbd', null, 'Alt+1–5'), ' switch view'))),
+          h('svg', { viewBox: '0 0 132 100', preserveAspectRatio: 'none' }, h('path', { class: 'nav-fill', d: 'M0,26C26,26 30,1 66,1S106,26 132,26V100H0Z' }), h('path', { class: 'nav-line', d: 'M0,26C26,26 30,1 66,1S106,26 132,26' })), h('span'))),
+      h('div', { class: 'side-foot' }, lockButton('lock-side'), h('small', null, h('kbd', null, 'Alt+L'), ' lock  ', h('kbd', null, 'Alt+1–6'), ' switch view'))),
     h('main', { class: `view-${name}` }, stale && name !== 'settings' && name !== 'dashboard' && h('p', { class: 'note warn' }, 'No backup in the last 30 days. ',
       h('button', { class: 'link', onclick: () => go('settings') }, 'Back up now')),
     PAGES[tab].view.render({ data, go, stale, wide: wide.matches }))));

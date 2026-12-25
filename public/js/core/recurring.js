@@ -1,5 +1,5 @@
 import { daysBetween, monthOf } from './dates.js';
-import { DEBT, NON_SPEND, SEVEN_ELEVEN } from './rules.js';
+import { DEBT, FAMILY, NON_SPEND, RECURRING, UNCATEGORIZED } from './rules.js';
 
 const median = (xs) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -34,7 +34,8 @@ function cadenceOf(dates) {
 
 // Places people simply visit often. A fixed fee there repeats to the cent, so
 // a varying amount is a habit, not a commitment.
-const HABIT = new Set(['Groceries', 'Dining & Food', 'Transport & Fuel', 'Shopping', 'Healthcare', SEVEN_ELEVEN]);
+// Categories the user adds are treated the same way.
+const COMMITTED = new Set([DEBT, RECURRING, FAMILY, UNCATEGORIZED]);
 
 const COUNTER = /\b(\d{1,2})\s*(?:\/|OF)\s*(\d{1,2})\b/i;
 const PLAN = /INSTAL|EPP|EZYPAY|EZBELI|EASI-?PAY|\d+\s?MTHS?\b|FLEXIPAY|PAYMENT PLAN|PAYLATER|ATOME/i;
@@ -100,7 +101,7 @@ export function detectRecurring(transactions, { tolerance = 0.25 } = {}) {
       rest = rest.filter((t) => !items.includes(t));
     }
     // Pass 2: similar amounts, e.g. electricity. Not for habits.
-    if (rest.length < 2 || HABIT.has(rest.at(-1).category)) continue;
+    if (rest.length < 2 || !COMMITTED.has(rest.at(-1).category)) continue;
     const mid = median(rest.map((t) => -t.cents));
     const near = rest.filter((t) => Math.abs(-t.cents - mid) <= mid * tolerance);
     if (near.length / rest.length < 0.6 || new Set(near.map((t) => monthOf(t.date))).size < 2) continue;

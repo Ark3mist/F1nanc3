@@ -7,12 +7,23 @@ import { detectRecurring, isPenalty } from '../core/recurring.js';
 import { spentOn } from '../core/accounts.js';
 import { normaliseDescription } from '../core/dedupe.js';
 import { categoryOptions, filterOptions, label, matches } from './categories.js';
+import { ensureCategory } from '../core/custom.js';
 import { accountFilters, groupKey, groupName, inAccount, pickAccount, rankKey } from './accounts.js';
 import * as store from '../store.js';
 
 const PAGE = 200;
 const rank = (t) => rankKey(groupKey(t));
-const blank = { q: '', month: '', category: '', account: '', recurring: false, grouped: true };
+const blank = { q: '', month: '', category: '', account: '', recurring: false, grouped: true, sort: 'new' };
+const SORTS = { new: 'Newest first', old: 'Oldest first', high: 'Costliest first', low: 'Cheapest first' };
+
+/** By money out. Money in is not an expense, so it always comes last. */
+function compare(a, b) {
+  const byDate = a.date < b.date ? 1 : a.date > b.date ? -1 : 0;
+  if (f.sort === 'new') return byDate;
+  if (f.sort === 'old') return -byDate;
+  if ((a.cents < 0) !== (b.cents < 0)) return a.cents < 0 ? -1 : 1;
+  return (f.sort === 'high' ? 1 : -1) * (a.cents < 0 ? a.cents - b.cents : b.cents - a.cents) || byDate;
+}
 let f = { ...blank };
 export const setFilter = (x) => { f = { ...blank, ...x }; };
 export const ACCOUNTS = { bank: 'Bank', card: 'Card', cash: 'Cash', payslip: 'Payslip' };
@@ -30,16 +41,18 @@ export async function ruleDialog({ pattern = '', category = 'Groceries', rule, t
   const changed = await dialog({
     title: rule ? 'Edit rule' : 'New rule', submit: 'Save and apply',
     body: h('div', { class: 'stack' }, field('Description contains', input),
-      field('Category', select(categoryOptions(), rule?.category ?? category, null, { name: 'category' })), count,
+      field('Category', select(categoryOptions(), rule?.category ?? category, null, { name: 'category' })),
+      field('Or a new category', h('input', { name: 'fresh', maxlength: 24, placeholder: 'For example, Petrol' })), count,
       h('p', { class: 'muted' }, 'Applies to past and future transactions. Categories you set by hand are kept.')),
     onSubmit: (fd) => {
       const p = fd.get('pattern').trim();
       if (p.length < 2) throw new Error('Use at least 2 characters.');
       return store.update((d) => {
+        const category = fd.get('fresh').trim() ? ensureCategory(d, fd.get('fresh'), label) : fd.get('category');
         const same = d.rules.find((r) => r !== rule && r.pattern.toUpperCase() === p.toUpperCase());
         const target = rule ?? same;
-        if (target) Object.assign(target, { pattern: p, category: fd.get('category') });
-        else d.rules.push({ id: crypto.randomUUID(), pattern: p, category: fd.get('category') });
+        if (target) Object.assign(target, { pattern: p, category });
+        else d.rules.push({ id: crypto.randomUUID(), pattern: p, category });
         if (rule && same) d.rules = d.rules.filter((r) => r !== same);
         if (tx) tx.catSource = 'none'; // the row this rule was made from follows it
         const r = recategorise(d.transactions, d.rules);
@@ -68,7 +81,7 @@ export function render({ data, go }) {
       && (!f.category || matches(f.category, t.category)) && inAccount(f.account, t)
       && (!f.recurring || recurring.has(t.id))
       && (!q || normaliseDescription(t.description).includes(q) || formatNumber(Math.abs(t.cents)).includes(q)))
-      .sort((a, b) => (f.grouped ? rank(a) - rank(b) : 0) || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+      .sort((a, b) => (f.grouped ? rank(a) - rank(b) : 0) || compare(a, b));
     const sum = (g) => rows.filter(g).reduce((a, t) => a + t.cents, 0);
     const visible = [];
     let group;
@@ -138,15 +151,16 @@ export function render({ data, go }) {
   };
 
   const mark = (el, on) => { el.classList.toggle('on', !!on); return el; };
-  const set = (k) => (v) => { f[k] = v; if (chips[k]) mark(chips[k], v); shown = PAGE; update(); if (k === 'month' || k === 'account') drawTiles(); };
+  const set = (k) => (v) => { f[k] = v; if (chips[k]) mark(chips[k], k === 'sort' ? v !== 'new' : v); shown = PAGE; update(); if (k === 'month' || k === 'account') drawTiles(); };
   const chips = {
     month: select([['', 'All months'], ...months.map((m) => [m, monthLabel(m, true)])], f.month, set('month'), { 'aria-label': 'Month' }),
     category: select([['', 'All categories'], ...filterOptions()], f.category, set('category'), { 'aria-label': 'Category' }),
     account: select([['', 'All sources'], ...accountFilters(data)], f.account, set('account'), { 'aria-label': 'Card or account' }),
+    sort: select(Object.entries(SORTS), f.sort, set('sort'), { 'aria-label': 'Sort' }),
     grouped: h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.grouped, onchange: (e) => set('grouped')(e.target.checked) }), 'Group by card'),
     recurring: h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.recurring, onchange: (e) => set('recurring')(e.target.checked) }), 'Recurring'),
   };
-  for (const [k, el] of Object.entries(chips)) mark(el, f[k]);
+  for (const [k, el] of Object.entries(chips)) mark(el, k === 'sort' ? f.sort !== 'new' : f[k]);
   // One tile per card or account: what was spent on it in the chosen month.
   const tiles = h('div', { class: 'accounts' });
   const drawTiles = () => {
