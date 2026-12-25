@@ -5,6 +5,7 @@ import * as dashboard from './ui/dashboard.js';
 import * as importer from './ui/import.js';
 import * as ledger from './ui/ledger.js';
 import * as settings from './ui/settings.js';
+import * as review from './ui/review.js';
 import * as commitments from './ui/commitments.js';
 import { icon } from './ui/icons.js';
 
@@ -19,6 +20,8 @@ const TABS = {
   commitments: { label: 'Commitments', icon: 'commitments', view: commitments },
   settings: { label: 'Vault & Rules', icon: 'vault', view: settings },
 };
+/** Pages reached from another page. `under` is the tab shown as current. */
+const PAGES = { ...TABS, review: { view: review, under: 'dashboard' } };
 const SIDEBAR = ['dashboard', 'import', 'ledger', 'commitments', 'settings'];
 let tab = 'dashboard';
 
@@ -76,13 +79,13 @@ function go(name, filter) {
       h('nav', { 'aria-label': 'Main' },
         h('div', { class: 'nav-bg', 'aria-hidden': 'true' }, h('span'),
           h('svg', { viewBox: '0 0 132 100', preserveAspectRatio: 'none' }, h('path', { class: 'nav-fill', d: 'M0,26C26,26 30,1 66,1S106,26 132,26V100H0Z' }), h('path', { class: 'nav-line', d: 'M0,26C26,26 30,1 66,1S106,26 132,26' })), h('span')),
-        Object.entries(TABS).map(([k, t]) => h('button', { 'data-tab': k, class: k === 'dashboard' ? 'center' : null, 'aria-current': k === tab ? 'page' : null, onclick: () => go(k) },
+        Object.entries(TABS).map(([k, t]) => h('button', { 'data-tab': k, class: k === 'dashboard' ? 'center' : null, 'aria-current': k === (PAGES[tab].under ?? tab) ? 'page' : null, onclick: () => go(k) },
           h('span', { class: 'nav-icon' }, icon(t.icon), k === 'settings' && stale && h('i', { class: 'dot', title: 'Backup due' })),
           h('span', { class: 'nav-label' }, t.label)))),
       h('div', { class: 'side-foot' }, lockButton('lock-side'), h('small', null, h('kbd', null, 'Alt+L'), ' lock  ', h('kbd', null, 'Alt+1–5'), ' switch view'))),
     h('main', { class: `view-${name}` }, stale && name !== 'settings' && name !== 'dashboard' && h('p', { class: 'note warn' }, 'No backup in the last 30 days. ',
       h('button', { class: 'link', onclick: () => go('settings') }, 'Back up now')),
-    TABS[tab].view.render({ data, go, stale, wide: wide.matches }))));
+    PAGES[tab].view.render({ data, go, stale, wide: wide.matches }))));
   orderNav();
   scrollTo(0, scroll);
 }

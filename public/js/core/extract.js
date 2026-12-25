@@ -261,5 +261,17 @@ export function extractPayslip(lines) {
     if (date) break;
   }
   const balanced = gross != null && net != null && deductions != null && gross - deductions === net;
-  return { date, gross, deductions, net, balanced };
+  // "Employee EPF  this month  ...  year to date": shows how typical this pay is.
+  let ytd = null;
+  const table = lines.findIndex((l) => /year to date|\bytd\b/i.test(l));
+  if (table >= 0) {
+    // Only below that heading, and only amounts after the label: the earnings
+    // table can print another item's amount on the same line as EPF.
+    for (const l of lines.slice(table + 1)) {
+      const m = l.match(/(?:employee|pekerja).{0,12}(?:epf|kwsp)(.*)$/i);
+      const x = (m?.[1].match(AMOUNT) ?? []).map((v) => parseAmount(v)?.cents);
+      if (x.length >= 2 && x[0] > 0 && x.at(-1) >= x[0]) { ytd = { now: x[0], total: x.at(-1) }; break; }
+    }
+  }
+  return { date, gross, deductions, net, balanced, ...(ytd ? { ytd } : {}) };
 }

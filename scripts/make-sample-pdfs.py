@@ -48,6 +48,7 @@ pdf("dummy_payslip.pdf", [
     t("", "Basic Salary", "9,000.00"), t("", "Flight Allowance", "1,800.00"), t("", "Gross Pay", "10,800.00"),
     t("", "EPF", "1,188.00"), t("", "PCB Tax", "1,112.00"), t("", "Total Deductions", "2,300.00"),
     t("", "Net Pay", "8,500.00"),
+    L("Contribution    Current    Year To Date"), L("Employee EPF 1,188.00 13,068.00"),
 ])
 w = PdfWriter(clone_from=PdfReader(OUT / "dummy_bank.pdf"))
 w.encrypt("dummy123", algorithm="RC4-128")

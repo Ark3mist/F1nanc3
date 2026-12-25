@@ -7,6 +7,7 @@ import { detectRecurring, installmentProgress, merchantKey } from '../public/js/
 import { normalise } from '../public/js/core/vault-data.js';
 import { applyCommitments, dueDate, paymentsLeft } from '../public/js/core/commitments.js';
 import { withBudgetMonth } from '../public/js/core/budget.js';
+import { payAgainstYear, review, topUpFee } from '../public/js/core/review.js';
 import { analyse, monthSummary, spikes, cutTargets } from '../public/js/core/insights.js';
 
 let id = 0;
@@ -210,4 +211,49 @@ test('rows saved before due dates were kept are placed by their statement', () =
   const d = normalise({ v: 3, rules: [], settings: {}, transactions: [row('a', '2026-11-04', 'x'), row('b', '2026-12-08', 'x'), row('c', '2026-07-01', 'y'), row('d', '2026-11-30', 'y')] });
   assert.deepEqual(d.transactions.map((t) => t.payMonth), ['2026-12', '2026-12', undefined, undefined]);
   assert.equal(d.settings.cardMonth, 'due');
+});
+
+const run = (rows, commitments = [], month = '2026-12') => {
+  const a = analyse(rows, month, settings, commitments);
+  return review({ a, rows: a.transactions, month, commitments, $: (c) => (c / 100).toFixed(2) });
+};
+const pay = (cents, extra = {}) => tx('2026-12-31', 'Payslip', cents, { account: 'payslip', payslip: { net: cents, ...extra } });
+
+test('review: no income means no opinion', () => {
+  const r = run([tx('2026-12-02', 'KFC', -1000)]);
+  assert.deepEqual([r.opinion, r.verdict.level], ['none', 'none']);
+});
+
+test('review: verdict follows the figures and gaps qualify the opinion', () => {
+  const good = run([pay(1000000), tx('2026-12-02', 'KFC', -200000)]);
+  assert.deepEqual([good.verdict.level, good.verdict.title, good.opinion], ['warn', 'In surplus on paper, not yet proven', 'qualified']);
+  assert.equal(good.advice[0].title, 'List your fixed commitments');
+  assert.ok(good.advice.some((x) => x.title === 'Move 4000.00 to savings on payday' && x.yearly === 0));
+  assert.equal(run([pay(100000), tx('2026-12-02', 'KFC', -200000)]).verdict.level, 'bad');
+  const thin = run([pay(1000000), tx('2026-12-02', 'KFC', -750000)]);
+  assert.deepEqual([thin.verdict.level, thin.tests.find((t) => t.id === 'stress').status], ['warn', 'fail']);
+  assert.equal(run([pay(1000000), tx('2026-12-02', 'LATE PAYMENT CHARGE', -1000, { account: 'card' })]).advice[0].title, 'Stop paying interest and late fees');
+});
+
+test('review: the statement adds up, and complete books earn a clean opinion', () => {
+  const months = ['10', '11', '12'].flatMap((m) => [tx(`2026-${m}-25`, 'SALARY', 900000), tx(`2026-${m}-02`, 'KFC', -200000), tx(`2026-${m}-01`, 'HOUSING LOAN', -165000)]);
+  const r = run(months, [commit()]);
+  const { income, fixed, variable, unexplained, net } = r.statement;
+  assert.equal(income - fixed - variable - unexplained, net);
+  assert.deepEqual([r.opinion, r.reasons, fixed, r.verdict.level], ['clean', [], 165000, 'good']);
+  assert.ok(r.advice.some((x) => x.yearly > 0));
+});
+
+test('review: pay against the year, from EPF', () => {
+  assert.equal(payAgainstYear({ ytd: { now: 1000, total: 12000 } }, '2026-12-31'), 1);
+  assert.equal(payAgainstYear({ ytd: { now: 700, total: 12000 } }, '2026-12-31'), 0.7);
+  assert.equal(payAgainstYear({}, '2026-12-31'), null);
+  assert.equal(payAgainstYear({ ytd: { now: 1096, total: 1848 } }, '2026-12-31'), null, 'implausible');
+  assert.ok(run([pay(1000000, { ytd: { now: 700, total: 12000 } })]).advice.some((x) => x.title === 'Make this month your spending ceiling'));
+  assert.ok(run([pay(1000000, { ytd: { now: 1500, total: 12000 } })]).advice.some((x) => x.title === 'Do not budget from this month'));
+});
+
+test('review: a 1% top-up fee is recognised, ordinary amounts are not', () => {
+  const fee = (cents, d = 'TNG-EWALLET KL') => topUpFee({ cents, description: d });
+  assert.deepEqual([fee(-10100), fee(-5050), fee(-10000), fee(-4286), fee(-10100, 'KFC')], [100, 50, 0, 0, 0]);
 });

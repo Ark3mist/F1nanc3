@@ -6,6 +6,7 @@ import { ACCOUNTS } from './ledger.js';
 import { formatMoney, formatNumber } from '../core/money.js';
 import { addMonths, daysBetween, iso, monthLabel, monthOf, today } from '../core/dates.js';
 import { analyse } from '../core/insights.js';
+import { review } from '../core/review.js';
 import { budgetMonth, withBudgetMonth } from '../core/budget.js';
 import { NON_SPEND, TRANSFERS, UNCATEGORIZED } from '../core/rules.js';
 
@@ -25,6 +26,8 @@ function nextDue(last) {
   }
   return null;
 }
+
+export const shownMonth = () => month;
 
 export function render({ data, go, stale, wide }) {
   if (!data.transactions.length) {
@@ -121,6 +124,9 @@ export function render({ data, go, stale, wide }) {
   const money = (x) => num(formatNumber(x));
   // Wide screens have room to show these tables at once, beside the advice.
   const section = (title, ...kids) => h('details', { open: wide }, h('summary', null, title), ...kids);
+  const r = review({ a, rows: a.transactions, month, commitments: data.commitments, $ });
+  const verdict = h('section', { class: `card verdict ${r.verdict.level}` }, icon('review'), h('div', null, h('h2', null, r.verdict.title), h('p', null, r.verdict.text),
+    h('button', { class: 'link', onclick: () => go('review') }, 'Open the full review')));
   const audit = [
     section('Where to cut', a.cuts.items.length ? [
       h('p', { class: 'muted' }, `Based on ${a.cuts.months} month${a.cuts.months > 1 ? 's' : ''} up to ${name}, in ${cur}. Choose which categories count as discretionary in Vault & Rules.`),
@@ -156,7 +162,7 @@ export function render({ data, go, stale, wide }) {
 
   return [h('h1', { class: 'desktop-title' }, 'Dashboard'),
     // Two independent columns when wide, so card heights never leave gaps.
-    wide ? h('div', { class: 'bento' }, h('div', { class: 'col' }, summary, insights, status),
+    wide ? h('div', { class: 'bento' }, h('div', { class: 'col' }, summary, verdict, insights, status),
       h('div', { class: 'col' }, breakdown, card('Savings audit', audit)))
-      : h('div', { class: 'bento' }, summary, breakdown, insights, status)];
+      : h('div', { class: 'bento' }, summary, breakdown, verdict, insights, status)];
 }

@@ -112,7 +112,7 @@ test('locked PDF: retry after a wrong password, and cancel', async () => {
 
 test('payslip PDF', async () => {
   const pages = await pdfToLines(new Uint8Array(sample('dummy_payslip.pdf')));
-  assert.deepEqual(extractPayslip(pages.flat()), { date: '2026-11-25', gross: 1080000, deductions: 230000, net: 850000, balanced: true });
+  assert.deepEqual(extractPayslip(pages.flat()), { date: '2026-11-25', gross: 1080000, deductions: 230000, net: 850000, balanced: true, ytd: { now: 118800, total: 1306800 } });
 });
 
 test('unknown sign and year are flagged as guesses', () => {
@@ -229,4 +229,12 @@ test('payslip dates: dotted, or only a month name', () => {
   const base = ['| TOTAL EARNINGS : 5,000.00 | TOTAL DEDUCTIONS : 1,000.00 |', '| NET PAY : 4,000.00 |', '| Contribution for the Month | Year To Date |'];
   assert.deepEqual(extractPayslip(['| Month : February 2026 |', ...base, 'DATE : 27.02.2026']), { date: '2026-02-27', gross: 500000, deductions: 100000, net: 400000, balanced: true });
   assert.equal(extractPayslip(['| Month : February 2026 |', ...base]).date, '2026-02-28');
+});
+
+test('payslip year-to-date EPF; the same payslip with another date is not a second salary', () => {
+  const p = extractPayslip(['Gross Pay 5,000.00', '| Meal Allowance 300.00 | EPF Employee Contr. 550.00 |', 'Total Deductions 1,000.00', 'Net Pay 4,000.00', '| Contribution | Current | Month | Year To Date |', '| Employer EPF 600.00 600.00 7,200.00 |', '| Employee EPF 550.00 550.00 6,600.00 |']);
+  assert.deepEqual(p.ytd, { now: 55000, total: 660000 });
+  const slip = (date) => ({ id: date, date, cents: 400000, description: `Payslip ${date.slice(0, 7)}`, account: 'payslip' });
+  assert.equal(markDuplicates([slip('2026-12-31')], [slip('2026-12-25')])[0].dup, 'near');
+  assert.equal(markDuplicates([slip('2027-01-31')], [slip('2026-12-25')])[0].dup, null);
 });

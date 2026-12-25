@@ -37,6 +37,13 @@ export function markDuplicates(staged, ledger) {
     seen.set(own, n + 1);
     return { ...r, dup: hit ? 'ledger' : n > 0 ? 'file' : null, matchId: hit?.t.id ?? null };
   });
+  // One salary a month: the same net pay in the same month is the same payslip,
+  // whatever date was typed in.
+  for (const r of out) {
+    if (r.matchId || r.account !== 'payslip' || !r.date) continue;
+    const hit = entries.find((e) => !used.has(e) && e.t.account === 'payslip' && e.t.cents === r.cents && e.t.date.slice(0, 7) === r.date.slice(0, 7));
+    if (hit) { used.add(hit); r.dup = 'near'; r.matchId = hit.t.id; }
+  }
   const old = entries.filter((e) => e.t.account === 'card' && !e.t.accountId && !used.has(e));
   if (old.length) {
     for (const r of out) {

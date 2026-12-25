@@ -91,7 +91,7 @@ export function analyse(ledger, month, settings, commitments = []) {
   const expected = transactions.filter((t) => t.account === 'commitment' && budgetMonth(t) === month);
   const active = recurring.filter((r) => r.active);
   return {
-    summary, recurring, matched, status, expected: expected.reduce((a, t) => a - t.cents, 0),
+    transactions, summary, recurring, matched, status, expected: expected.reduce((a, t) => a - t.cents, 0),
     trend: [5, 4, 3, 2, 1, 0].map((n) => monthSummary(transactions, addMonths(month, -n), matched)),
     recurringAnnual: active.reduce((a, r) => a + r.annual, 0),
     recurringMonthly: active.reduce((a, r) => a + r.monthly, 0),

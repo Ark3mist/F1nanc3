@@ -171,7 +171,8 @@ const PAYSLIP_HINT = 'If the salary also appears in a bank statement within 10 d
 
 async function payslipDialog(p, source) {
   const row = await dialog({
-    title: 'Payslip', submit: 'Add to review', onSubmit: readPayslip,
+    title: 'Payslip', submit: 'Add to review',
+    onSubmit: (fd) => { const r = readPayslip(fd); if (p.ytd) r.payslip.ytd = p.ytd; return r; },
     body: h('div', { class: 'stack' },
       p.net === null && h('p', { class: 'note warn' }, 'Some figures were not found. Fill them in from the payslip.'),
       payslipFields(p), h('p', { class: 'muted' }, PAYSLIP_HINT)),
@@ -230,7 +231,7 @@ async function cashDialog() {
 /** Duplicates that can still teach the ledger something: which card it was. */
 function repairs(d) {
   const byId = new Map(d.transactions.map((t) => [t.id, t]));
-  return d.draft.filter((r) => !r.include && r.matchId && r.accountId).map((r) => [r, byId.get(r.matchId)]).filter(([, t]) => t && (!t.accountId || !t.payMonth));
+  return d.draft.filter((r) => !r.include && r.matchId && (r.accountId || r.payslip?.ytd)).map((r) => [r, byId.get(r.matchId)]).filter(([r, t]) => t && (r.payslip ? !t.payslip?.ytd : !t.accountId || !t.payMonth));
 }
 
 /** One line per card or account found in the draft, so it can be corrected. */
@@ -271,7 +272,7 @@ function stagingView(data, go) {
       c.cat.value = r.category;
       c.tr.className = r.include ? '' : 'off';
       const chips = r.flags.map((f) => h('span', { class: `chip ${FLAGS[f][1]}` }, FLAGS[f][0]));
-      if (r.dup) chips.push(h('span', { class: `chip ${r.dup === 'ledger' ? 'bad' : 'warn'}` }, { ledger: 'Already in ledger', near: 'In ledger, older format', file: 'Repeated in file' }[r.dup]));
+      if (r.dup) chips.push(h('span', { class: `chip ${r.dup === 'ledger' ? 'bad' : 'warn'}` }, { ledger: 'Already in ledger', near: 'Already in ledger, will be updated', file: 'Repeated in file' }[r.dup]));
       c.flags.replaceChildren(...(chips.length ? chips : [h('span', { class: 'chip good' }, 'OK')]));
     });
     const on = rows.filter((r) => r.include);
@@ -333,7 +334,7 @@ function stagingView(data, go) {
     if (lost && !await confirmDialog('Leave rows out?', `${lost} unselected row${lost > 1 ? 's are' : ' is'} not a duplicate and will be discarded.`, 'Commit without them')) return;
     const { n, fixed } = await store.update((d) => {
       const fixes = repairs(d);
-      for (const [r, t] of fixes) Object.assign(t, { accountId: t.accountId ?? r.accountId }, r.payMonth ? { payMonth: r.payMonth } : {}, r.dup === 'near' ? { date: r.date, description: r.description } : {});
+      for (const [r, t] of fixes) Object.assign(t, r.payslip ? { payslip: r.payslip } : { accountId: t.accountId ?? r.accountId }, r.payMonth ? { payMonth: r.payMonth } : {}, r.dup === 'near' ? { date: r.date, description: r.description } : {});
       const on = d.draft.filter((r) => r.include && !isBad(r));
       const at = new Date().toISOString();
       const batches = new Map();
@@ -350,7 +351,7 @@ function stagingView(data, go) {
       return { n: on.length, fixed: fixes.length };
     });
     notices = [];
-    toast(`${n} transaction${n === 1 ? '' : 's'} committed.${fixed ? ` ${fixed} existing rows updated with their card.` : ''}`);
+    toast(`${n} transaction${n === 1 ? '' : 's'} committed.${fixed ? ` ${fixed} existing rows updated.` : ''}`);
     go('dashboard');
   }));
 

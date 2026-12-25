@@ -82,9 +82,10 @@ try {
     await page.getByRole('dialog').getByRole('button', { name: 'Discard' }).click();
   });
 
-  await step('payslip PDF is matched to the salary credit, not double counted', async () => {
-    await importFile('Payslip', 'dummy_payslip.pdf');
-    await page.getByRole('dialog').getByRole('button', { name: 'Add to review' }).click();
+  await step('payslip is matched to the salary credit, not double counted', async () => {
+    await tab('Import');
+    for (const [name, v] of [['Pay date', '2026-11-25'], ['Gross pay', '10,800.00'], ['Deductions', '2,300.00'], ['Net pay', '8,500.00']]) await page.getByLabel(name).fill(v);
+    await page.getByRole('button', { name: 'Add payslip to review' }).click();
     await page.getByRole('button', { name: 'Commit 1 to Ledger' }).click();
     await committed(1);
     assert.match(await page.locator('.tile').first().innerText(), /MYR 8,500\.00/);
@@ -214,12 +215,25 @@ try {
     await committed(4);
     await importFile('Credit card statement', 'dummy_cc_statement.pdf');
     await page.getByRole('button', { name: 'Update 4 existing rows' }).click();
-    await page.getByText('4 existing rows updated with their card').waitFor();
+    await page.getByText('4 existing rows updated').waitFor();
     await tab('Ledger');
     await page.locator('.account', { hasText: 'Sample Visa •1111' }).click();
     await page.getByText('4 transactions. In').waitFor();
     assert.equal(await page.locator('.ledger tr.group').count(), 1);
     await page.locator('.account.on').click();
+  });
+
+  await step('the same payslip under another date updates the first instead of adding a salary', async () => {
+    const salaries = async () => { await tab('Ledger'); await page.getByLabel('Search').fill('Payslip 2026-11'); return page.locator('.ledger tr:not(.group) .tap').count(); };
+    assert.equal(await salaries(), 1);
+    await page.getByLabel('Search').fill('');
+    await importFile('Payslip', 'dummy_payslip.pdf');
+    await page.getByRole('dialog').getByLabel('Pay date').fill('2026-11-30');
+    await page.getByRole('dialog').getByRole('button', { name: 'Add to review' }).click();
+    await page.getByRole('button', { name: 'Update 1 existing rows' }).click();
+    await page.getByText('1 existing rows updated').waitFor();
+    assert.equal(await salaries(), 1);
+    await page.getByLabel('Search').fill('');
   });
 
   await step('commitments: matched to the statement once, or added as expected', async () => {
@@ -248,6 +262,21 @@ try {
     await tab('Dashboard');
     const after = Number((await expenses.innerText()).match(/[\d,]+\.\d\d/)[0].replace(/,/g, ''));
     assert.equal(Math.round((before - after) * 100), 50000); // the loan was already on the statement
+  });
+
+  await step('financial review opens from the dashboard and its statement adds up', async () => {
+    await page.getByRole('button', { name: 'Open the full review' }).click();
+    await page.getByRole('heading', { name: 'Financial review, November 2026' }).waitFor();
+    const v = (await page.locator('.settings .col').nth(1).locator('table').first().locator('tbody .num').allInnerTexts())
+      .map((t) => Number(t.replace(/[(),]/g, '')) * (t.startsWith('(') ? -1 : 1));
+    assert.ok(Math.abs(v[0] + v[1] + v[2] + v[3] - v[4]) < 0.005, v.join(' '));
+    assert.equal(await page.locator('nav [aria-current]').innerText(), 'Dashboard');
+    for (const width of [360, 820, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `review at ${width}px`);
+    }
+    await page.getByRole('button', { name: 'Back to dashboard' }).click();
+    await page.locator('.arc').waitFor();
   });
 
   await step('phone, tablet and desktop: right navigation, no sideways scroll', async () => {

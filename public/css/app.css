@@ -182,3 +182,10 @@ dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--s
 .field > span { overflow-wrap: anywhere; } .hero + .split, .between + .split { margin-top: 1rem; }
 @media (min-width: 1024px) { .ledger.grouped tr:not(.group) :is(th, td):nth-child(3) { display: none; } }
 @media (min-width: 1280px) { .filters select { max-width: 165px; } .filters .check { white-space: nowrap; } }
+
+/* financial review */
+.verdict { display: flex; gap: .9rem; border-left: 4px solid var(--ink2); } .verdict > svg { width: 30px; height: 30px; color: var(--ink2); } .verdict h2 { margin: 0 0 .2rem; } .verdict p { margin: 0 0 .4rem; color: var(--ink2); }
+.verdict.good { border-left-color: var(--accent); } .verdict.good > svg { color: var(--accent); } .verdict.warn { border-left-color: var(--warn); } .verdict.warn > svg { color: var(--warn); } .verdict.bad { border-left-color: var(--bad); } .verdict.bad > svg { color: var(--bad); }
+.advice { margin: 0; padding-left: 1.3rem; display: grid; gap: .9rem; } .advice p { margin: .1rem 0 .3rem; color: var(--ink2); font-size: .9rem; } .gaps { margin: .4rem 0 0; padding-left: 1.1rem; display: grid; gap: .4rem; } tr.total td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--axis); }
+@media (min-width: 768px) and (max-width: 1023px) { .bento { grid-template: "s b" auto "t b" 1fr "v v" auto "i i" auto / 1fr 1fr; } .bento .verdict { grid-area: v; } }
+.row > h1 { border: 0; padding: 0; margin: 0; }
