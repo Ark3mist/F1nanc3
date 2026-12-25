@@ -1,5 +1,6 @@
 import { h, card, confirmDialog, dialog, field, guard, num, table, td, toast } from './dom.js';
 import { icon } from './icons.js';
+import { planHeader } from './plan.js';
 import { savingsChart } from './charts.js';
 import { formatMoney, formatNumber, parseAmount, toInput } from '../core/money.js';
 import { monthLabel, monthOf, today } from '../core/dates.js';
@@ -52,7 +53,7 @@ export function render({ data, go }) {
   };
 
   const gap = s.net - s.moved;
-  return h('div', { class: 'stack' }, h('h1', null, 'Savings'),
+  return h('div', { class: 'stack' }, planHeader('savings', go),
     h('div', { class: 'accounts' },
       tile('Left over', $(s.net), s.count ? `${s.count} month${s.count === 1 ? '' : 's'} with income` : 'needs a month with income'),
       tile('Savings rate', pct(s.rate), 'of net income'),

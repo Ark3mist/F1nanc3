@@ -196,3 +196,6 @@ dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--s
 .to-savings { display: flex; align-items: center; gap: .5rem; width: 100%; justify-content: center; margin-top: .9rem; } .to-savings .icon-svg { width: 20px; height: 20px; color: var(--accent); }
 .quick { margin: .6rem 0; } .quick .row { flex-wrap: nowrap; } .quick input { flex: 1; min-width: 0; } .end-tight { justify-content: flex-end; flex-wrap: nowrap; gap: .4rem; }
 @media (min-width: 1280px) { .filters { flex-wrap: wrap; } .filters input[type=search] { flex: 1 1 100%; } }
+
+.switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; } .switch button { border-color: transparent; background: none; color: var(--ink2); } .switch [aria-pressed=true] { background: var(--status); border-color: var(--status-line); color: var(--good); font-weight: 600; }
+@media (min-width: 768px) { .switch { width: 360px; } }

@@ -5,6 +5,7 @@ import { monthLabel, monthOf, today } from '../core/dates.js';
 import { budgetMonth, withBudgetMonth } from '../core/budget.js';
 import { TYPES, applyCommitments, dueDate, isActive, paymentsLeft } from '../core/commitments.js';
 import { label } from './categories.js';
+import { planHeader } from './plan.js';
 import * as store from '../store.js';
 
 const ICONS = { housing: 'home', rent: 'home', hire: 'car', personal: 'card', education: 'card', parent: 'people', spouse: 'people', family: 'people', insurance: 'shield', other: 'repeat' };
@@ -73,7 +74,7 @@ export function render({ data, go }) {
 
   const byCategory = Object.entries(Object.groupBy ? Object.groupBy(active, (c) => TYPES[c.type].category)
     : active.reduce((m, c) => { (m[TYPES[c.type].category] ??= []).push(c); return m; }, {}));
-  return h('div', { class: 'stack' }, h('h1', null, 'Commitments'),
+  return h('div', { class: 'stack' }, planHeader('commitments', go),
     card(null, h('div', { class: 'row between' }, h('div', null, h('h2', { class: 'eyebrow' }, 'Committed every month'), h('div', { class: 'row hero' }, h('strong', null, h('small', null, cur), ` ${$(total).replace(`${cur} `, '')}`))),
       h('button', { class: 'primary', onclick: () => open() }, 'Add commitment')),
     byCategory.length > 0 && h('div', { class: 'split' }, byCategory.map(([k, list]) => h('div', { class: 'tile' }, h('span', null, label(k)), h('strong', null, $(list.reduce((a, c) => a + c.cents, 0))))))),

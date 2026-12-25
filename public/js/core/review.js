@@ -99,7 +99,7 @@ export function review({ a, rows, month, commitments = [], $ }) {
   if (s.income && s.net < 0) say(0, 'Close the shortfall before anything else', `You need ${$(-s.net)} more than you earned.`, 'Pause discretionary spending and new instalments until a month ends in surplus.');
   if (penalties) say(0, 'Stop paying interest and late fees', `${$(penalties)} was charged this month.`, 'Set up automatic payment of the full card balance.');
   if (s.debtRatio > 0.36) say(0, 'Take on no new debt', `Debt already takes ${pct(s.debtRatio)} of net income.`, 'Put any surplus on the debt with the highest interest rate first.');
-  if (!commitments.length) say(1, 'List your fixed commitments', 'Without loans and family support, the surplus is overstated.', 'Add them under Commitments, then read this review again.');
+  if (!commitments.length) say(1, 'List your fixed commitments', 'Without loans and family support, the surplus is overstated.', 'Add them under Plan, then read this review again.');
   if (share(unexplained, s.expense) > 0.05) {
     const top = largest.find((t) => t.category === UNCATEGORIZED);
     say(1, 'Explain the uncategorised spending', `${$(unexplained)} cannot be judged.${top ? ` The largest item is ${top.description}, ${$(top.cents)}.` : ''}`, 'Categorise the largest items first. If you do not recognise one, call the bank.');

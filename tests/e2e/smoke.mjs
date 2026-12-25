@@ -237,7 +237,7 @@ try {
   });
 
   await step('commitments: matched to the statement once, or added as expected', async () => {
-    await tab('Commitments');
+    await tab('Plan');
     const add = async (type, amount, day, keyword = '') => {
       await page.getByRole('button', { name: 'Add commitment' }).click();
       const d = page.getByRole('dialog');
@@ -255,7 +255,7 @@ try {
     const expenses = page.locator('.tile').nth(1);
     const before = Number((await expenses.innerText()).match(/[\d,]+\.\d\d/)[0].replace(/,/g, ''));
     await page.getByText('500.00 from your commitments list was not found').waitFor();
-    await tab('Commitments');
+    await tab('Plan');
     await page.getByRole('button', { name: 'Delete Parents' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
     await page.getByRole('button', { name: 'Delete Parents' }).waitFor({ state: 'detached' });
@@ -312,7 +312,8 @@ try {
 
   await step('savings: history, and a pot with a monthly plan', async () => {
     await page.getByRole('button', { name: 'See savings over time' }).click();
-    await page.getByRole('heading', { name: 'Savings', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Savings', pressed: true }).waitFor();
+    assert.equal(await page.locator('nav [aria-current]').innerText(), 'Plan');
     await page.getByText('5 months with income').waitFor();
     assert.match(await page.locator('.account', { hasText: 'Moved to savings' }).innerText(), /5,000\.00/);
     await page.getByRole('button', { name: 'Add savings pot' }).click();
@@ -325,11 +326,13 @@ try {
       await page.setViewportSize({ width, height: 900 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `savings at ${width}px`);
     }
+    await page.locator('.switch').getByRole('button', { name: 'Commitments' }).click();
+    await page.getByRole('button', { name: 'Add commitment' }).waitFor();
   });
 
   await step('phone, tablet and desktop: right navigation, no sideways scroll', async () => {
-    const bar = ['Import', 'Ledger', 'Dashboard', 'Commitments', 'Vault & Rules'];
-    const side = ['Dashboard', 'Import', 'Ledger', 'Commitments', 'Savings', 'Vault & Rules'];
+    const bar = ['Import', 'Ledger', 'Dashboard', 'Plan', 'Vault & Rules'];
+    const side = ['Dashboard', 'Import', 'Ledger', 'Plan', 'Vault & Rules'];
     for (const [width, height, order] of [[360, 740, bar], [390, 844, bar], [768, 1024, bar], [1024, 768, side], [1440, 900, side]]) {
       await page.setViewportSize({ width, height });
       await page.waitForFunction((first) => document.querySelector('nav button').textContent === first, order[0]);
