@@ -36,7 +36,7 @@ export function render({ data, go, stale, wide }) {
   if (!months.includes(month)) month = months[0];
   const cur = data.settings.currency;
   const $ = (c) => formatMoney(c, cur);
-  const a = analyse(data.transactions, month, data.settings);
+  const a = analyse(data.transactions, month, data.settings, data.commitments);
   const s = a.summary;
   const name = monthLabel(month, true);
   const open = (category) => go('ledger', { month, category });
@@ -47,6 +47,7 @@ export function render({ data, go, stale, wide }) {
   const incomeFrom = [inMonth.some((t) => t.payslip) && 'Payslip',
     s.income && inMonth.some((t) => !t.payslip && t.category.startsWith('Income') && !a.matched.has(t.id)) && 'Bank credits'].filter(Boolean);
   const expenseFrom = ['bank', 'card', 'cash'].filter((k) => inMonth.some((t) => t.account === k && t.cents < 0)).map((k) => (k === 'card' ? 'CC' : ACCOUNTS[k]));
+  if (a.expected) expenseFrom.push('Commitments');
   const good = s.savingsRate != null && s.savingsRate >= 0;
   const summary = h('section', { class: 'card area-summary' },
     h('div', { class: 'row between' }, h('h2', { class: 'eyebrow' }, month === monthOf(today()) ? 'Net savings this month' : 'Net savings'),
@@ -94,14 +95,16 @@ export function render({ data, go, stale, wide }) {
 
   const active = a.recurring.filter((r) => r.active);
   const debts = active.filter((r) => r.isDebt);
-  const subs = active.filter((r) => !r.isDebt);
+  const subs = active.filter((r) => !r.isDebt && !r.commitment);
   const top = a.cuts.items[0];
   if (top) say(IDEA, `Cut ${label(top.category)} by 15% to save ${$(top.cut15.monthly)} a month`, `That is ${$(top.cut15.annual)} a year, or ${$(top.cut25.annual)} at 25%.`);
   if (subs.length) say(LOOP, `${subs.length} recurring charge${subs.length > 1 ? 's' : ''} detected`, `${$(subs.reduce((x, r) => x + r.monthly, 0))} a month, ${$(subs.reduce((x, r) => x + r.annual, 0))} over the next 12 months.`);
-  for (const r of debts.filter((x) => x.cadence === 'monthly').slice(0, 3)) {
+  if (a.expected) say(INFO, 'Commitments added to expenses', `${$(a.expected)} from your commitments list was not found in the statements for ${name}, so it is counted as expected.`, link('Review', () => go('commitments')));
+  const upcoming = active.filter((x) => x.cadence === 'monthly' && (x.isDebt || x.commitment)).sort((x, y) => (nextDue(x.last) < nextDue(y.last) ? -1 : 1));
+  for (const r of upcoming.slice(0, 3)) {
     const due = nextDue(r.last);
     const days = due && daysBetween(today(), due);
-    say(['card', 'warn'], `Debt: ${$(r.typical)} expected ${days === 0 ? 'today' : `in about ${days} day${days === 1 ? '' : 's'}`}`, `${r.name}, around ${due}, estimated from the last charge.${r.plan ? ` ${r.plan.left} payments left.` : ''}`);
+    say(['card', 'warn'], `${r.commitment ? `${r.name}: ${$(r.typical)} due` : `Debt: ${$(r.typical)} expected`} ${days === 0 ? 'today' : `in ${r.commitment ? '' : 'about '}${days} day${days === 1 ? '' : 's'}`}`, r.commitment ? `On ${due}, from your commitments list.${r.left != null ? ` ${r.left} payments left.` : ''}` : `${r.name}, around ${due}, estimated from the last charge.${r.plan ? ` ${r.plan.left} payments left.` : ''}`);
   }
   const groceries = s.byCategory.Groceries;
   if (a.spikes.ready && groceries > 0 && !a.spikes.items.some((x) => x.category === 'Groceries')) say(OK, 'Grocery spend is within its normal range', 'No more than 20% above the 3-month average.');
@@ -123,12 +126,12 @@ export function render({ data, go, stale, wide }) {
     section('Recurring charges', active.length ? [
       h('p', { class: 'muted' }, `${$(a.recurringAnnual)} over the next 12 months, ${$(a.recurringMonthly)} a month now, debt included. Instalment plans count only the payments left.`),
       table(['Charge', { label: 'Typical', num: 1 }, { label: 'Next 12 months', num: 1 }], active.map((r) => h('tr', null,
-        td(r.name, h('small', { class: 'block' }, `${label(r.category)}, ${r.cadence}${r.plan ? `, payment ${r.plan.paid} of ${r.plan.total}` : ''}`)), money(r.typical), money(r.annual)))),
+        td(r.name, h('small', { class: 'block' }, `${label(r.category)}, ${r.cadence}${r.commitment ? ', commitment' : ''}${r.plan ? `, payment ${r.plan.paid} of ${r.plan.total}` : ''}`)), money(r.typical), money(r.annual)))),
     ] : h('p', { class: 'muted' }, 'Nothing detected yet. A charge must repeat on a regular cycle in at least two months.')),
     debts.length > 0 && section('Debt and outstanding instalments',
-      h('p', { class: 'muted' }, a.outstanding ? `${$(a.outstanding)} left on instalment plans with a printed counter. Loans without one are not included.` : 'No instalment counters found, so the outstanding balance is unknown.'),
+      h('p', { class: 'muted' }, a.outstanding ? `${$(a.outstanding)} left on instalment plans with a printed counter and commitments with an end month. This is payments left, not the loan balance.` : 'No instalment counters found, so the outstanding balance is unknown.'),
       table(['Debt', { label: 'Payment', num: 1 }, { label: 'Left', num: 1 }, { label: 'Outstanding', num: 1 }],
-        debts.map((r) => h('tr', null, td(r.name), money(r.typical), num(r.plan ? r.plan.left : 'unknown'), num(r.outstanding != null ? formatNumber(r.outstanding) : 'unknown'))))),
+        debts.map((r) => h('tr', null, td(r.name), money(r.typical), num(r.plan?.left ?? r.left ?? 'unknown'), num(r.outstanding != null ? formatNumber(r.outstanding) : 'unknown'))))),
   ];
   const insights = card('Offline Insights & Savings Advice', h('ul', { class: 'tips' }, rows.sort((x, y) => x.rank - y.rank).map((x) => x.row)), !wide && audit);
   insights.classList.add('area-insights');

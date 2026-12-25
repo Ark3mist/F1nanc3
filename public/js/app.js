@@ -5,7 +5,7 @@ import * as dashboard from './ui/dashboard.js';
 import * as importer from './ui/import.js';
 import * as ledger from './ui/ledger.js';
 import * as settings from './ui/settings.js';
-import * as future from './ui/future.js';
+import * as commitments from './ui/commitments.js';
 import { icon } from './ui/icons.js';
 
 const AUTO_LOCK_MS = settings.AUTO_LOCK_MINUTES * 60 * 1000;
@@ -16,10 +16,10 @@ const TABS = {
   import: { label: 'Import', icon: 'import', view: importer },
   ledger: { label: 'Ledger', icon: 'ledger', view: ledger },
   dashboard: { label: 'Dashboard', icon: 'dashboard', view: dashboard },
-  future: { label: 'Future', note: 'Reserved', icon: 'future', view: future, reserved: true },
+  commitments: { label: 'Commitments', icon: 'commitments', view: commitments },
   settings: { label: 'Vault & Rules', icon: 'vault', view: settings },
 };
-const SIDEBAR = ['dashboard', 'import', 'ledger', 'future', 'settings'];
+const SIDEBAR = ['dashboard', 'import', 'ledger', 'commitments', 'settings'];
 let tab = 'dashboard';
 
 /** Real DOM order, so keyboard focus follows what is on screen. */
@@ -76,9 +76,9 @@ function go(name, filter) {
       h('nav', { 'aria-label': 'Main' },
         h('div', { class: 'nav-bg', 'aria-hidden': 'true' }, h('span'),
           h('svg', { viewBox: '0 0 132 100', preserveAspectRatio: 'none' }, h('path', { class: 'nav-fill', d: 'M0,26C26,26 30,1 66,1S106,26 132,26V100H0Z' }), h('path', { class: 'nav-line', d: 'M0,26C26,26 30,1 66,1S106,26 132,26' })), h('span')),
-        Object.entries(TABS).map(([k, t]) => h('button', { 'data-tab': k, class: k === 'dashboard' ? 'center' : t.reserved ? 'reserved' : null, 'aria-current': k === tab ? 'page' : null, onclick: () => go(k) },
-          h('span', { class: 'nav-icon' }, icon(t.icon), t.reserved && icon('lock', 'mini'), k === 'settings' && stale && h('i', { class: 'dot', title: 'Backup due' })),
-          h('span', { class: 'nav-label' }, t.label, t.note && [' ', h('small', null, t.note)])))),
+        Object.entries(TABS).map(([k, t]) => h('button', { 'data-tab': k, class: k === 'dashboard' ? 'center' : null, 'aria-current': k === tab ? 'page' : null, onclick: () => go(k) },
+          h('span', { class: 'nav-icon' }, icon(t.icon), k === 'settings' && stale && h('i', { class: 'dot', title: 'Backup due' })),
+          h('span', { class: 'nav-label' }, t.label)))),
       h('div', { class: 'side-foot' }, lockButton('lock-side'), h('small', null, h('kbd', null, 'Alt+L'), ' lock  ', h('kbd', null, 'Alt+1–5'), ' switch view'))),
     h('main', { class: `view-${name}` }, stale && name !== 'settings' && name !== 'dashboard' && h('p', { class: 'note warn' }, 'No backup in the last 30 days. ',
       h('button', { class: 'link', onclick: () => go('settings') }, 'Back up now')),

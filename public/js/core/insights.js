@@ -2,6 +2,7 @@
 import { addMonths, daysBetween, monthOf } from './dates.js';
 import { DEBT, INCOME, NON_SPEND, TRANSFERS, UNCATEGORIZED } from './rules.js';
 import { detectRecurring, isPenalty } from './recurring.js';
+import { applyCommitments, asRecurring } from './commitments.js';
 
 /**
  * A payslip and the bank credit that pays it are the same money. Match each
@@ -80,19 +81,23 @@ export function cutTargets(transactions, month, discretionary, matched) {
   return { months: months.length, items };
 }
 
-export function analyse(transactions, month, settings) {
+export function analyse(ledger, month, settings, commitments = []) {
+  const { transactions, status } = applyCommitments(ledger, commitments);
   const matched = reconcilePayslips(transactions);
   const summary = monthSummary(transactions, month, matched);
-  const recurring = detectRecurring(transactions);
+  // Linked rows are left out here: the commitment itself is listed instead.
+  const recurring = [...asRecurring(commitments, month), ...detectRecurring(transactions.filter((t) => !t.commitment))];
+  const expected = transactions.filter((t) => t.account === 'commitment' && monthOf(t.date) === month);
   const active = recurring.filter((r) => r.active);
   return {
-    summary, recurring, matched,
+    summary, recurring, matched, status, expected: expected.reduce((a, t) => a - t.cents, 0),
     trend: [5, 4, 3, 2, 1, 0].map((n) => monthSummary(transactions, addMonths(month, -n), matched)),
     recurringAnnual: active.reduce((a, r) => a + r.annual, 0),
     recurringMonthly: active.reduce((a, r) => a + r.monthly, 0),
     outstanding: active.reduce((a, r) => a + (r.outstanding ?? 0), 0),
     penalties: transactions.filter((t) => monthOf(t.date) === month && isPenalty(t)),
     spikes: spikes(transactions, month, 0.2, matched),
-    cuts: cutTargets(transactions, month, settings.discretionary, matched),
+    // Advice to trim rent or a loan by 15% is useless, so commitments are excluded.
+    cuts: cutTargets(transactions.filter((t) => !t.commitment), month, settings.discretionary, matched),
   };
 }

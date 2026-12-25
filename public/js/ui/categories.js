@@ -1,6 +1,6 @@
 // How categories look and read. Presentation only: the stored names in
 // core/rules.js do not change, so existing vaults, rules and backups still work.
-import { CATEGORIES, DEBT, RECURRING, SEVEN_ELEVEN, UNCATEGORIZED } from '../core/rules.js';
+import { CATEGORIES, DEBT, FAMILY, RECURRING, SEVEN_ELEVEN, UNCATEGORIZED } from '../core/rules.js';
 
 const LABELS = { [DEBT]: 'Debt & Outstanding', [RECURRING]: 'Recurrent / Subs', 'Transport & Fuel': 'Transport' };
 export const label = (c) => LABELS[c] ?? c;
@@ -15,7 +15,8 @@ export const GROUPS = [
   { name: 'Dining & Shopping', short: 'Dining', color: '#8B5CF6', icon: 'fork', cats: ['Dining & Food', 'Shopping'] },
   { name: SEVEN_ELEVEN, short: '7-Eleven', color: '#FB7185', icon: 'store', cats: [SEVEN_ELEVEN] },
   { name: 'Healthcare', short: 'Health', color: '#A3E635', icon: 'health', cats: ['Healthcare'] },
-  { name: UNCATEGORIZED, short: 'Uncategorized', color: '#CBD5E1', icon: 'question', cats: [UNCATEGORIZED] },
+  { name: FAMILY, short: 'Family', color: '#E879F9', icon: 'people', cats: [FAMILY] },
+  { name: UNCATEGORIZED, short: 'Untagged', color: '#CBD5E1', icon: 'question', cats: [UNCATEGORIZED] },
 ];
 
 /** Groups with money in them. Net refunds (negative) cannot be drawn as a share. */

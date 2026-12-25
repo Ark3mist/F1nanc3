@@ -5,9 +5,11 @@ import * as csv from '../core/csv.js';
 import { pdfToLines, PdfCancelled } from '../core/pdf-text.js';
 import { extractTransactions, extractPayslip, looksLikeCard } from '../core/extract.js';
 import { markDuplicates } from '../core/dedupe.js';
-import { categorise, compileRules } from '../core/rules.js';
+import { categorise, recategorise, compileRules } from '../core/rules.js';
 import * as store from '../store.js';
+import { detectBank, makeAccount, readNumber } from '../core/accounts.js';
 import { categoryOptions } from './categories.js';
+import { accountSelect } from './accounts.js';
 import { icon } from './icons.js';
 import { ACCOUNTS } from './ledger.js';
 
@@ -25,12 +27,13 @@ let mapper = null; // CSV waiting for column mapping
 const isBad = (r) => !r.date || !r.cents;
 
 /** Move parsed rows into the encrypted draft. The ledger is not touched. */
-async function stage(rows, source) {
+async function stage(rows, source, accounts = []) {
   await store.update((d) => {
+    for (const a of accounts) d.accounts[a.id] ??= a; // keeps a name the user has edited
     const compiled = compileRules(d.rules);
     const fresh = rows.map(({ balance, ...r }) => ({ ...r, id: crypto.randomUUID(), source, ...(r.category ? {} : categorise(r, d.rules, compiled)) }));
     const all = markDuplicates([...d.draft, ...fresh], d.transactions);
-    d.draft = all.map((r, i) => (i < d.draft.length ? r : { ...r, include: !isBad(r) && r.dup !== 'ledger' }));
+    d.draft = all.map((r, i) => (i < d.draft.length ? r : { ...r, include: !isBad(r) && !r.matchId }));
   });
 }
 
@@ -72,7 +75,7 @@ async function handleFile(file, go) {
       if (latest && (latest > today() || daysBetween(latest, today()) > 400)) {
         notices.push(['warn', `These rows run up to ${latest}. Check that the year is right.`]);
       }
-      await stage(r.rows, file.name);
+      await stage(r.rows, file.name, r.accounts);
     }
     go('import');
     return;
@@ -84,9 +87,16 @@ async function handleFile(file, go) {
     await payslipDialog(extractPayslip(rows.map((r) => r.filter(Boolean).join(' '))), file.name);
   } else {
     const header = csv.detectHeaderRow(rows);
-    mapper = { rows, header, file: file.name, account: docType, ...mapFor(rows[header], docType) };
+    mapper = { rows, header, file: file.name, account: docType, found: accountAbove(rows.slice(0, header), docType), ...mapFor(rows[header], docType) };
   }
   go('import');
+}
+
+/** Some CSV exports print the account number above the table. */
+function accountAbove(rows, kind) {
+  const lines = rows.map((r) => r.join(' '));
+  const n = lines.map((l) => readNumber(l, kind)).find(Boolean);
+  return n ? makeAccount(kind, detectBank(lines), n.last4, n.product) : null;
 }
 
 function mapFor(headerRow, account) {
@@ -123,7 +133,7 @@ function mapperView(go) {
         await store.update((d) => { d.presets[csv.headerSignature(head, m.account)] = { ...m.map, name: m.file }; });
         const check = csv.checkBalances(preview);
         notices = check ? [[check.ok === check.total ? 'good' : 'warn', balanceText(check)]] : [];
-        await stage(preview, m.file);
+        await stage(preview.map((r) => (m.found ? { ...r, accountId: m.found.id } : r)), m.file, m.found ? [m.found] : []);
         mapper = null;
         redraw();
       }) }, `Review ${preview.length} rows`)));
@@ -213,6 +223,30 @@ async function cashDialog() {
   if (row) await stage([row], 'Manual entry');
 }
 
+/** Duplicates that can still teach the ledger something: which card it was. */
+function repairs(d) {
+  const byId = new Map(d.transactions.map((t) => [t.id, t]));
+  return d.draft.filter((r) => !r.include && r.matchId && r.accountId).map((r) => [r, byId.get(r.matchId)]).filter(([, t]) => t && !t.accountId);
+}
+
+/** One line per card or account found in the draft, so it can be corrected. */
+function accountPicker(data, go) {
+  const groups = new Map();
+  for (const r of data.draft) {
+    if (r.account !== 'card' && r.account !== 'bank') continue;
+    const k = `${r.account}|${r.source}|${r.accountId ?? ''}`;
+    (groups.get(k) ?? groups.set(k, []).get(k)).push(r);
+  }
+  if (!groups.size) return null;
+  return h('div', { class: 'form-grid' }, [...groups.values()].map((list) => {
+    const [{ account: kind, accountId, source }] = list;
+    return field(`${list.length} rows from ${source}`, accountSelect(data, kind, accountId, guard(async (id) => {
+      await store.update(() => { for (const r of list) { if (id) r.accountId = id; else delete r.accountId; } });
+      go('import');
+    }), go));
+  }));
+}
+
 function stagingView(data, go) {
   let rows = data.draft;
   const cur = data.settings.currency;
@@ -225,6 +259,7 @@ function stagingView(data, go) {
     const marks = markDuplicates(rows, data.transactions);
     rows.forEach((r, i) => {
       r.dup = marks[i].dup;
+      r.matchId = marks[i].matchId;
       if (isBad(r)) r.include = false;
       const c = cells.get(r.id);
       c.box.checked = r.include;
@@ -232,15 +267,16 @@ function stagingView(data, go) {
       c.cat.value = r.category;
       c.tr.className = r.include ? '' : 'off';
       const chips = r.flags.map((f) => h('span', { class: `chip ${FLAGS[f][1]}` }, FLAGS[f][0]));
-      if (r.dup) chips.push(h('span', { class: `chip ${r.dup === 'ledger' ? 'bad' : 'warn'}` }, r.dup === 'ledger' ? 'Already in ledger' : 'Repeated in file'));
+      if (r.dup) chips.push(h('span', { class: `chip ${r.dup === 'ledger' ? 'bad' : 'warn'}` }, { ledger: 'Already in ledger', near: 'In ledger, older format', file: 'Repeated in file' }[r.dup]));
       c.flags.replaceChildren(...(chips.length ? chips : [h('span', { class: 'chip good' }, 'OK')]));
     });
     const on = rows.filter((r) => r.include);
     const sum = (g) => on.filter(g).reduce((a, r) => a + r.cents, 0);
     summary.textContent = `${on.length} of ${rows.length} rows selected. In ${formatMoney(sum((r) => r.cents > 0), cur)}, out ${formatMoney(-sum((r) => r.cents < 0), cur)}. `
-      + `${rows.filter((r) => r.dup === 'ledger').length} duplicates, ${rows.filter((r) => r.flags.length).length} need checking.`;
-    commit.textContent = `Commit ${on.length} to Ledger`;
-    commit.disabled = !on.length;
+      + `${rows.filter((r) => r.matchId).length} duplicates, ${rows.filter((r) => r.flags.length).length} need checking.`;
+    const fixes = repairs(data).length;
+    commit.textContent = !on.length && fixes ? `Update ${fixes} existing rows` : `Commit ${on.length} to Ledger`;
+    commit.disabled = !on.length && !fixes;
   };
   const edit = (r, fn) => guard(async (e) => {
     fn(e.target);
@@ -289,9 +325,11 @@ function stagingView(data, go) {
   refresh();
 
   commit.addEventListener('click', guard(async () => {
-    const lost = rows.filter((r) => !r.include && r.dup !== 'ledger').length;
+    const lost = rows.filter((r) => !r.include && !r.matchId).length;
     if (lost && !await confirmDialog('Leave rows out?', `${lost} unselected row${lost > 1 ? 's are' : ' is'} not a duplicate and will be discarded.`, 'Commit without them')) return;
-    const n = await store.update((d) => {
+    const { n, fixed } = await store.update((d) => {
+      const fixes = repairs(d);
+      for (const [r, t] of fixes) Object.assign(t, { accountId: r.accountId }, r.dup === 'near' ? { date: r.date, description: r.description } : {});
       const on = d.draft.filter((r) => r.include && !isBad(r));
       const at = new Date().toISOString();
       const batches = new Map();
@@ -299,21 +337,23 @@ function stagingView(data, go) {
         if (!batches.has(r.source)) batches.set(r.source, { id: crypto.randomUUID(), name: r.source, at, count: 0 });
         const b = batches.get(r.source);
         b.count++;
-        const { id, date, description, cents, account, category, catSource, payslip } = r;
-        d.transactions.push({ id, date, description, cents, account, category, catSource, batch: b.id, ...(payslip ? { payslip } : {}) });
+        const { id, date, description, cents, account, category, catSource, payslip, accountId } = r;
+        d.transactions.push({ id, date, description, cents, account, category, catSource, batch: b.id, ...(payslip ? { payslip } : {}), ...(accountId ? { accountId } : {}) });
       }
+      if (fixes.length) d.transactions = recategorise(d.transactions, d.rules).transactions;
       d.batches.push(...batches.values());
       d.draft = [];
-      return on.length;
+      return { n: on.length, fixed: fixes.length };
     });
     notices = [];
-    toast(`${n} transaction${n === 1 ? '' : 's'} committed.`);
+    toast(`${n} transaction${n === 1 ? '' : 's'} committed.${fixed ? ` ${fixed} existing rows updated with their card.` : ''}`);
     go('dashboard');
   }));
 
   return card('Review before saving',
     notices.map(([kind, text]) => h('p', { class: `note ${kind}` }, text)),
     h('p', { class: 'muted' }, 'Nothing here is in the ledger yet. Negative amounts are money out. This draft is kept encrypted if the app locks.'),
+    accountPicker(data, go),
     summary,
     table(['', 'Date', 'Description', `Amount (${cur})`, 'Category', 'Source', 'Checks', ''], body, 'staging'),
     h('div', { class: 'row end sticky' },

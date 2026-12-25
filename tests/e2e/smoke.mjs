@@ -205,9 +205,54 @@ try {
     await page.locator('nav').waitFor();
   });
 
+  await step('card is read from a PDF; re-import labels older rows instead of duplicating', async () => {
+    await importFile('Credit card statement', 'dummy_cc_statement.pdf');
+    const picker = page.getByLabel('4 rows from dummy_cc_statement.pdf');
+    await page.waitForFunction(() => [...document.querySelectorAll('.review select')].some((e) => e.selectedOptions[0]?.text === 'Sample Visa •1111'));
+    await picker.selectOption({ label: 'Not specified' }); // like rows from before cards were tracked
+    await page.getByRole('button', { name: 'Commit 4 to Ledger' }).click();
+    await committed(4);
+    await importFile('Credit card statement', 'dummy_cc_statement.pdf');
+    await page.getByRole('button', { name: 'Update 4 existing rows' }).click();
+    await page.getByText('4 existing rows updated with their card').waitFor();
+    await tab('Ledger');
+    await page.locator('.account', { hasText: 'Sample Visa •1111' }).click();
+    await page.getByText('4 transactions. In').waitFor();
+    assert.equal(await page.locator('.ledger tr.group').count(), 1);
+    await page.locator('.account.on').click();
+  });
+
+  await step('commitments: matched to the statement once, or added as expected', async () => {
+    await tab('Commitments');
+    const add = async (type, amount, day, keyword = '') => {
+      await page.getByRole('button', { name: 'Add commitment' }).click();
+      const d = page.getByRole('dialog');
+      await d.getByLabel('Type').selectOption({ label: type });
+      await d.getByLabel('Amount a month').fill(amount);
+      await d.getByLabel('Due day').fill(day);
+      await d.getByLabel('Text on your bank statement').fill(keyword);
+      await d.getByRole('button', { name: 'Save' }).click();
+      await d.waitFor({ state: 'detached' });
+    };
+    await add('Housing Loan', '1,650', '1', 'HOUSING LOAN');
+    await add('Parents', '500', '10');
+    await tab('Dashboard');
+    await page.getByLabel('Month', { exact: true }).selectOption('2026-11');
+    const expenses = page.locator('.tile').nth(1);
+    const before = Number((await expenses.innerText()).match(/[\d,]+\.\d\d/)[0].replace(/,/g, ''));
+    await page.getByText('500.00 from your commitments list was not found').waitFor();
+    await tab('Commitments');
+    await page.getByRole('button', { name: 'Delete Parents' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Delete Parents' }).waitFor({ state: 'detached' });
+    await tab('Dashboard');
+    const after = Number((await expenses.innerText()).match(/[\d,]+\.\d\d/)[0].replace(/,/g, ''));
+    assert.equal(Math.round((before - after) * 100), 50000); // the loan was already on the statement
+  });
+
   await step('phone, tablet and desktop: right navigation, no sideways scroll', async () => {
-    const bar = ['Import', 'Ledger', 'Dashboard', 'Future Reserved', 'Vault & Rules'];
-    const side = ['Dashboard', 'Import', 'Ledger', 'Future Reserved', 'Vault & Rules'];
+    const bar = ['Import', 'Ledger', 'Dashboard', 'Commitments', 'Vault & Rules'];
+    const side = ['Dashboard', 'Import', 'Ledger', 'Commitments', 'Vault & Rules'];
     for (const [width, height, order] of [[360, 740, bar], [390, 844, bar], [768, 1024, bar], [1024, 768, side], [1440, 900, side]]) {
       await page.setViewportSize({ width, height });
       await page.waitForFunction((first) => document.querySelector('nav button').textContent === first, order[0]);

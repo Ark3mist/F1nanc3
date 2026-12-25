@@ -1,14 +1,17 @@
 import { h, card, select, table, num, td, dialog, field, toast, guard } from './dom.js';
 import { formatMoney, formatNumber } from '../core/money.js';
 import { monthLabel, monthOf } from '../core/dates.js';
-import { DEBT, recategorise, suggestPattern } from '../core/rules.js';
+import { DEBT, NON_SPEND, recategorise, suggestPattern } from '../core/rules.js';
 import { detectRecurring, isPenalty } from '../core/recurring.js';
+import { spentOn } from '../core/accounts.js';
 import { normaliseDescription } from '../core/dedupe.js';
 import { categoryOptions, filterOptions, label, matches } from './categories.js';
+import { accountFilters, groupKey, groupName, inAccount, pickAccount, rankKey } from './accounts.js';
 import * as store from '../store.js';
 
 const PAGE = 200;
-const blank = { q: '', month: '', category: '', account: '', recurring: false };
+const rank = (t) => rankKey(groupKey(t));
+const blank = { q: '', month: '', category: '', account: '', recurring: false, grouped: true };
 let f = { ...blank };
 export const setFilter = (x) => { f = { ...blank, ...x }; };
 export const ACCOUNTS = { bank: 'Bank', card: 'Card', cash: 'Cash', payslip: 'Payslip' };
@@ -59,16 +62,41 @@ export function render({ data, go }) {
   const update = () => {
     const q = normaliseDescription(f.q);
     const rows = data.transactions.filter((t) => (!f.month || monthOf(t.date) === f.month)
-      && (!f.category || matches(f.category, t.category)) && (!f.account || t.account === f.account)
+      && (!f.category || matches(f.category, t.category)) && inAccount(f.account, t)
       && (!f.recurring || recurring.has(t.id))
       && (!q || normaliseDescription(t.description).includes(q) || formatNumber(Math.abs(t.cents)).includes(q)))
-      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+      .sort((a, b) => (f.grouped ? rank(a) - rank(b) : 0) || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     const sum = (g) => rows.filter(g).reduce((a, t) => a + t.cents, 0);
+    const visible = [];
+    let group;
+    for (const t of rows.slice(0, shown)) {
+      const k = groupKey(t);
+      if (f.grouped && k !== group) {
+        group = k;
+        const mine = rows.filter((x) => groupKey(x) === k);
+        visible.push(h('tr', { class: 'group' }, h('th', { colspan: 6, scope: 'colgroup' }, h('span', null, groupName(data, k)),
+          h('small', null, `${mine.length} rows • spent ${formatMoney(spentOn(mine, NON_SPEND), cur)}`))));
+      }
+      visible.push(rowOf(t));
+    }
+    const loose = f.account.startsWith('none:') && rows.length;
     body.replaceChildren(
+      loose ? h('p', { class: 'note info' }, 'These rows were imported before cards were tracked. Import the same PDF again to label them, or ',
+        h('button', { class: 'link', onclick: () => assign(rows) }, `assign these ${rows.length} rows to a card`), '.') : '',
       h('p', { class: 'muted' }, `${rows.length} transactions. In ${formatMoney(sum((t) => t.cents > 0), cur)}, out ${formatMoney(-sum((t) => t.cents < 0), cur)}. Raw totals, including transfers.`),
-      table(['Date', 'Description', 'Source', 'Category', { label: `Amount (${cur})`, num: 1 }, ''], rows.slice(0, shown).map(rowOf), 'ledger'),
+      table(['Date', 'Description', 'Source', 'Category', { label: `Amount (${cur})`, num: 1 }, ''], visible, f.grouped ? 'ledger grouped' : 'ledger'),
       rows.length > shown ? h('button', { onclick: () => { shown += PAGE; update(); } }, `Show ${Math.min(PAGE, rows.length - shown)} more`) : '');
   };
+
+  const assign = guard(async (rows) => {
+    const kind = f.account.slice(5);
+    const id = await pickAccount(data, kind);
+    if (!id) return;
+    const ids = new Set(rows.map((t) => t.id));
+    await store.update((d) => { for (const t of d.transactions) if (ids.has(t.id)) t.accountId = id; });
+    f.account = id;
+    go('ledger');
+  });
 
   const setCategory = async (t, category) => {
     await store.update((d) => { Object.assign(d.transactions.find((x) => x.id === t.id), { category, catSource: 'manual' }); });
@@ -99,7 +127,7 @@ export function render({ data, go }) {
         t.category === DEBT && t.cents < 0 ? h('span', { class: 'chip debt' }, isPenalty(t) ? 'Debt / Interest or late fee' : rec ? 'Debt / Recurring outstanding' : 'Debt')
           : rec && h('span', { class: 'chip' }, `Recurring ${rec.cadence}`),
         t.payslip && h('small', { class: 'block' }, `Gross ${formatNumber(t.payslip.gross)}, deductions ${formatNumber(t.payslip.deductions)}`)),
-      td(ACCOUNTS[t.account], h('span', { class: 'only-small' }, ` • ${label(t.category)}`)),
+      td(groupName(data, groupKey(t)), h('span', { class: 'only-small' }, ` • ${label(t.category)}`)),
       td(select(categoryOptions(), t.category, guard((category) => setCategory(t, category)), { 'aria-label': `Category for ${t.description}` })),
       num(h('span', { class: t.cents > 0 ? 'pos' : '' }, `${t.cents > 0 ? '+' : '\u2212'}${formatNumber(Math.abs(t.cents))}`)),
       h('td', { class: 'actions' }, h('button', { class: 'small', onclick: () => saveRule(t) }, 'Save as rule'),
@@ -107,16 +135,29 @@ export function render({ data, go }) {
   };
 
   const mark = (el, on) => { el.classList.toggle('on', !!on); return el; };
-  const set = (k) => (v) => { f[k] = v; if (chips[k]) mark(chips[k], v); shown = PAGE; update(); };
+  const set = (k) => (v) => { f[k] = v; if (chips[k]) mark(chips[k], v); shown = PAGE; update(); if (k === 'month' || k === 'account') drawTiles(); };
   const chips = {
     month: select([['', 'All months'], ...months.map((m) => [m, monthLabel(m, true)])], f.month, set('month'), { 'aria-label': 'Month' }),
     category: select([['', 'All categories'], ...filterOptions()], f.category, set('category'), { 'aria-label': 'Category' }),
-    account: select([['', 'All sources'], ...Object.entries(ACCOUNTS)], f.account, set('account'), { 'aria-label': 'Source' }),
+    account: select([['', 'All sources'], ...accountFilters(data)], f.account, set('account'), { 'aria-label': 'Card or account' }),
+    grouped: h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.grouped, onchange: (e) => set('grouped')(e.target.checked) }), 'Group by card'),
     recurring: h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.recurring, onchange: (e) => set('recurring')(e.target.checked) }), 'Recurring'),
   };
   for (const [k, el] of Object.entries(chips)) mark(el, f[k]);
+  // One tile per card or account: what was spent on it in the chosen month.
+  const tiles = h('div', { class: 'accounts' });
+  const drawTiles = () => {
+    const inMonth = data.transactions.filter((t) => !f.month || monthOf(t.date) === f.month);
+    const keys = [...new Set(data.transactions.map(groupKey))].filter((k) => k !== 'payslip').sort((a, b) => rankKey(a) - rankKey(b));
+    tiles.replaceChildren(...keys.map((k) => {
+      const mine = inMonth.filter((t) => groupKey(t) === k);
+      return h('button', { class: `account ${f.account === k ? 'on' : ''}`, 'aria-pressed': String(f.account === k), onclick: () => { f.account = f.account === k ? '' : k; go('ledger'); } },
+        h('span', null, groupName(data, k)), h('strong', null, formatMoney(spentOn(mine, NON_SPEND), cur)), h('small', null, `spent, ${mine.length} rows`));
+    }));
+  };
   update();
-  return h('div', { class: 'stack' }, h('h1', null, 'Ledger'), card(null,
+  drawTiles();
+  return h('div', { class: 'stack' }, h('h1', null, 'Ledger'), tiles, card(null,
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search description or amount', 'aria-label': 'Search', value: f.q, oninput: (e) => set('q')(e.target.value) }),
       Object.values(chips)),

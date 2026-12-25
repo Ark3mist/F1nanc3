@@ -170,3 +170,15 @@ dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--s
 }
 @media (min-width: 1024px) and (max-width: 1279px) { .filters { flex-wrap: wrap; } .filters input[type=search] { flex-basis: 100%; } .ledger :is(th, td):nth-child(3) { display: none; } .ledger th, .ledger td { padding-inline: .3rem; } .ledger select { min-width: 0; width: 136px; } .ledger .actions .small { padding-inline: .45rem; } .ledger .icon { padding: 0 .3rem; } }
 @media (min-width: 1280px) { .metrics { gap: 1.4rem 2rem; margin-top: 1.2rem; } .metric { grid-template-columns: 44px 1fr auto; align-items: center; gap: 0 .8rem; } .cat-icon { width: 44px; height: 44px; } .metric .cat-icon { grid-row: 1; align-self: center; } .metric-text { grid-column: 2; } .metric-text span { font-size: .88rem; } .metric-text strong { font-size: 1.08rem; } .metric .share { grid-column: 3; font-size: .82rem; } }
+
+/* cards and commitments */
+.accounts { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 10px; }
+.account { display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: var(--surface); border-color: var(--line); border-radius: 14px; padding: .7rem .85rem; } .account span { color: var(--ink2); font-size: .82rem; line-height: 1.25; flex: 1; } .account strong { font-size: 1.05rem; margin-top: .25rem; } .account.on { border-color: var(--accent); background: var(--status); }
+.ledger tr.group { display: table-row; } .ledger .group th { position: static; background: var(--raised); color: var(--ink); font-size: .88rem; padding: .5rem .6rem; border-radius: 8px; } .group th small { margin-left: .6rem; font-weight: 400; }
+.full { grid-column: 1 / -1; }
+.commitments { list-style: none; margin: 0; padding: 0; } .commitment { display: grid; grid-template-columns: auto 1fr auto; gap: .8rem; align-items: start; padding: .8rem 0; border-top: 1px solid var(--line); } .commitment:first-child { border: 0; padding-top: 0; } .commitment .cat-icon { background: var(--good-bg); color: var(--good); } .commitment .chip { white-space: normal; margin-top: .3rem; } .commitment-end { text-align: right; } .commitment-end .row { justify-content: flex-end; gap: .2rem; margin-top: .3rem; flex-wrap: nowrap; }
+@media (max-width: 1023px) { .ledger tr.group { display: block; padding: .5rem 0 0; border: 0; } .ledger .group th { display: block; } .group th small { display: block; margin: 0; } }
+
+.field > span { overflow-wrap: anywhere; } .hero + .split, .between + .split { margin-top: 1rem; }
+@media (min-width: 1024px) { .ledger.grouped tr:not(.group) :is(th, td):nth-child(3) { display: none; } }
+@media (min-width: 1280px) { .filters select { max-width: 165px; } .filters .check { white-space: nowrap; } }

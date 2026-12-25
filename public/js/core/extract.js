@@ -2,6 +2,7 @@
 // by nature, so every row carries flags and nothing is committed unreviewed.
 import { parseAmount } from './money.js';
 import { parseDate, detectDateOrder, daysBetween } from './dates.js';
+import { accountId, detectBank, makeAccount, readNumber } from './accounts.js';
 
 const MON = '(?:jan|feb|mar|mac|apr|may|mei|jun|jul|aug|ogos?|sep|sept|oct|okt|nov|dec|dis)[a-z]*';
 const DATE = `(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[-/ ]?${MON}(?:[-/ ,]*20\\d{2}|[-/]?\\d{2}(?![\\d.,:/-]))?|\\d{1,2}[/-]\\d{1,2}(?:[/-](?:20\\d{2}|\\d{2}))?)(?![\\d.,/])`;
@@ -55,7 +56,7 @@ function yearInference(lines) {
 /**
  * `reconcile` compares the rows with the statement's own opening and closing
  * balance. When it is ok, no row is missing and no amount or sign is wrong.
- * @returns {{rows: object[], skipped: number, yearKnown: boolean, reconcile: ?{ok: boolean, difference: number}}}
+ * @returns {{rows: object[], skipped: number, yearKnown: boolean, reconcile: ?{ok: boolean, difference: number}, accounts: object[]}}
  */
 export function extractTransactions(pages, account, { fallbackYear } = {}) {
   const lines = pages.flat();
@@ -72,9 +73,21 @@ export function extractTransactions(pages, account, { fallbackYear } = {}) {
   let inTable = false; // between an opening and a closing balance
   let open = null; // last row, while it may still gain description lines
 
+  const bank = detectBank(lines.filter((l) => !LINE_DATE.test(l)));
+  const accounts = new Map();
+  let current; // id of the card whose section we are in
+
   for (const page of pages) {
     open = null;
     for (const line of page) {
+      const number = LINE_DATE.test(line) ? null : readNumber(line, account);
+      if (number) {
+        current = accountId(account, bank, number.last4);
+        // The first mention with a product name gives the label.
+        if (!accounts.has(current) || (number.product && !accounts.get(current).product)) {
+          accounts.set(current, { ...makeAccount(account, bank, number.last4, number.product), product: number.product });
+        }
+      }
       const amounts = [...line.matchAll(AMOUNT)];
       if (NOT_A_ROW.test(line)) {
         const last = amounts.at(-1);
@@ -96,7 +109,7 @@ export function extractTransactions(pages, account, { fallbackYear } = {}) {
         const a = parseAmount(tail.at(-1)[0]);
         if (a?.cents) {
           rows.push({ date: year.date, description: line.slice(0, tail[0].index).trim(), account, balance: null,
-            cents: a.marker === 'CR' ? Math.abs(a.cents) : -Math.abs(a.cents), flags: [year.date ? 'statement-date' : 'bad-date'] });
+            cents: a.marker === 'CR' ? Math.abs(a.cents) : -Math.abs(a.cents), flags: [year.date ? 'statement-date' : 'bad-date'], ...(current ? { accountId: current } : {}) });
         }
         open = null;
         continue;
@@ -155,13 +168,14 @@ export function extractTransactions(pages, account, { fallbackYear } = {}) {
       if (!cents) flags.push('bad-amount');
       if (!description) flags.push('no-description');
       if (newBalance != null) balance = newBalance;
-      const row = { date, description, cents: cents || null, account, flags, balance: newBalance };
+      const row = { date, description, cents: cents || null, account, flags, balance: newBalance, ...(current ? { accountId: current } : {}) };
       rows.push(row);
       open = { row, extra: 0 };
     }
   }
   for (const r of rows) if (r.description) r.flags = r.flags.filter((f) => f !== 'no-description');
-  return { rows, skipped, yearKnown: year.known, reconcile: reconcile(rows, openings, closings, account) };
+  return { rows, skipped, yearKnown: year.known, reconcile: reconcile(rows, openings, closings, account),
+    accounts: [...accounts.values()].filter((a) => rows.some((r) => r.accountId === a.id)).map(({ product, ...a }) => a) };
 }
 
 function reconcile(rows, openings, closings, account) {

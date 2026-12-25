@@ -5,6 +5,7 @@ import * as csv from '../public/js/core/csv.js';
 import { categorise, recategorise, suggestPattern, CATEGORIES, DEBT, INCOME, TRANSFERS, UNCATEGORIZED } from '../public/js/core/rules.js';
 import { detectRecurring, installmentProgress, merchantKey } from '../public/js/core/recurring.js';
 import { normalise } from '../public/js/core/vault-data.js';
+import { applyCommitments, dueDate, paymentsLeft } from '../public/js/core/commitments.js';
 import { analyse, monthSummary, spikes, cutTargets } from '../public/js/core/insights.js';
 
 let id = 0;
@@ -36,7 +37,7 @@ test('built-in rules', () => {
     ['SALARY ACME', 1, 'bank', INCOME], ['INTEREST CREDIT', 1, 'bank', INCOME], ['H&M PAVILION', -1, 'card', 'Shopping'],
   ];
   for (const [d, sign, account, want] of cases) assert.equal(categorise({ description: d, cents: sign * 100, account }).category, want, d);
-  assert.equal(CATEGORIES.length, 11);
+  assert.equal(CATEGORIES.length, 12);
 });
 
 test('user rules win, apply retroactively, and respect manual edits', () => {
@@ -135,4 +136,52 @@ test('an instalment counter is enough from one statement; card rebates reduce sp
   assert.deepEqual([plan.active, plan.isDebt, plan.outstanding, plan.annual], [true, true, 180000, 120000]);
   const s = monthSummary(txs, '2026-01');
   assert.deepEqual([s.expense, s.unclassifiedIn], [9800, 0]);
+});
+
+const commit = (x) => ({ id: 'c1', type: 'housing', name: 'Home', cents: 165000, day: 1, start: '2026-01', end: '', keyword: '', ...x });
+
+test('commitment already on the statement is counted once', () => {
+  const real = [tx('2026-03-02', 'HOUSING LOAN REPAYMENT', -165000), tx('2026-03-25', 'SALARY', 800000)];
+  const a = analyse(real, '2026-03', settings, [commit()]);
+  assert.deepEqual([a.summary.expense, a.summary.debt, a.expected], [165000, 165000, 0]);
+  assert.equal(a.recurring.filter((r) => r.active).length, 1);
+});
+
+test('commitment missing from statements is added once a month, and only where data exists', () => {
+  const real = [tx('2026-01-10', 'KFC', -1000), tx('2026-03-10', 'KFC', -1000)];
+  const { transactions } = applyCommitments(real, [commit({ start: '2026-02' })]);
+  assert.deepEqual(transactions.filter((t) => t.commitment).map((t) => t.date), ['2026-03-01']);
+  assert.equal(analyse(real, '2026-03', settings, [commit()]).summary.expense, 166000);
+  assert.equal(real.length, 2);
+});
+
+test('transfer to a parent becomes family support; another transfer does not', () => {
+  const real = [tx('2026-03-05', 'DUITNOW TRANSFER SAMPLE', -50000), tx('2026-03-06', 'DUITNOW TRANSFER OTHER', -30000)];
+  const s = analyse(real, '2026-03', settings, [commit({ type: 'parent', name: 'Mum', cents: 50000, day: 5 })]).summary;
+  assert.deepEqual([s.byCategory['Family Support'], s.expense, s.transfersOut], [50000, 50000, 30000]);
+});
+
+test('two equal commitments never claim the same row; keyword tolerates a rate change', () => {
+  const real = [tx('2026-03-05', 'DUITNOW TRANSFER SAMPLE', -50000), tx('2026-03-01', 'HLB HP 1234', -92000)];
+  const list = [commit({ id: 'a', type: 'parent', cents: 50000, day: 5 }), commit({ id: 'b', type: 'spouse', cents: 50000, day: 5 }),
+    commit({ id: 'h', type: 'hire', cents: 90000, keyword: 'hlb hp' })];
+  const a = analyse(real, '2026-03', settings, list);
+  assert.deepEqual([a.summary.expense, a.expected], [50000 + 50000 + 92000, 50000]);
+});
+
+test('commitment dates, end month and outstanding', () => {
+  assert.equal(dueDate({ day: 31 }, '2026-02'), '2026-02-28');
+  assert.equal(paymentsLeft(commit({ end: '2027-03' }), '2026-12'), 3);
+  assert.equal(paymentsLeft(commit(), '2026-12'), null);
+  const a = analyse([tx('2026-12-10', 'KFC', -1000)], '2026-12', settings, [commit({ end: '2027-03' })]);
+  assert.deepEqual([a.outstanding, a.recurringAnnual], [3 * 165000, 3 * 165000]);
+  assert.equal(analyse([tx('2027-05-10', 'KFC', -1000)], '2027-05', settings, [commit({ end: '2027-03' })]).summary.expense, 1000);
+  assert.ok(!a.cuts.items.some((c) => c.category === DEBT));
+});
+
+test('stored rows with a glued finance-charge footer are repaired', () => {
+  const d = normalise({ v: 2, rules: [], settings: {}, transactions: [
+    { id: 'm', date: '2026-12-09', description: 'McDonalds KL MY CURRENT MONTH FINANCE CHARGES RATE 17.00%', cents: -1000, account: 'card', category: DEBT, catSource: 'builtin' },
+    { id: 'f', date: '2026-12-09', description: 'CURRENT MONTH FINANCE CHARGES RATE 17.00%', cents: -700, account: 'card', category: DEBT, catSource: 'builtin' }] });
+  assert.deepEqual(d.transactions.map((t) => [t.description, t.category]), [['McDonalds KL MY', 'Dining & Food'], ['CURRENT MONTH FINANCE CHARGES RATE 17.00%', DEBT]]);
 });

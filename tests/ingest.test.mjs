@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { parseAmount } from '../public/js/core/money.js';
 import { parseDate, detectDateOrder, addMonths } from '../public/js/core/dates.js';
 import * as csv from '../public/js/core/csv.js';
+import { readNumber } from '../public/js/core/accounts.js';
 import { markDuplicates } from '../public/js/core/dedupe.js';
 import { extractTransactions, extractPayslip, looksLikeCard } from '../public/js/core/extract.js';
 import { pdfToLines, PdfCancelled } from '../public/js/core/pdf-text.js';
@@ -160,13 +161,13 @@ test('undated finance charge becomes a flagged row; a lost row breaks the proof'
 
 // Layout modelled on a statement that covers several cards. All data is made up.
 const multiCard = () => [
-  ['SAMPLE CARD CENTRE', 'STATEMENT OF ACCOUNT', 'Statement Date 05 JAN 26', 'Payment Due Date 25 JAN 26', 'Credit Limit (RM) 10,000.00',
+  ['UOB CARD CENTRE', 'STATEMENT OF ACCOUNT', 'Statement Date 05 JAN 26', 'Payment Due Date 25 JAN 26', 'Credit Limit (RM) 10,000.00',
     'IMPORTANT NOTICE EFFECTIVE 1 OCTOBER 2024, CERTAIN SERVICES WILL BE TAXED'],
   ['20 days from the Statement Date and applicable if'],
   ['Statement Date 05 JAN 26 Minimum Payment Due 50.00', 'Previous Balance Credit / Payment Debit / Fees', '300.00 302.00 .00 160.00 .00 158.00',
-    'CREDIT LIMIT RM 10,000.00', 'PREVIOUS BAL 200.00', "25 DEC PAYMENT REC'D WITH THANKS 200.00 CR", '05 JAN CASH REBATE OTHERS 2.00 CR',
+    'ONE MASTERCARD **0000-1111-2222-3333** SAMPLE PERSON', 'CREDIT LIMIT RM 10,000.00', 'PREVIOUS BAL 200.00', "25 DEC PAYMENT REC'D WITH THANKS 200.00 CR", '05 JAN CASH REBATE OTHERS 2.00 CR',
     '09 DEC 24MTH-EZBELI SAMPLE SHOP 06/24 100.00', '16 DEC CBTL-SAMPLE MALL MY 20.00', 'SUB-TOTAL 118.00'],
-  ['MINIMUM PAYMENT DUE 25.00', 'PREVIOUS BAL 100.00', "25 DEC PAYMENT REC'D WITH THANKS 100.00 CR", '08 DEC 99 SPEEDMART-0001 MY 15.00'],
+  ['MINIMUM PAYMENT DUE 25.00', 'SIMPLE VISA **0000-1111-2222-4444** SAMPLE PERSON', 'PREVIOUS BAL 100.00', "25 DEC PAYMENT REC'D WITH THANKS 100.00 CR", '08 DEC 99 SPEEDMART-0001 MY 15.00'],
   ['01 JAN AEON CO - SAMPLE MY 25.00', 'SUB-TOTAL 40.00', 'MINIMUM PAYMENT DUE 25.00'],
 ];
 
@@ -185,4 +186,31 @@ test('multi-card PDF: two-digit statement year beats dates in notices', () => {
 test('a real closing balance after a sub-total takes precedence', () => {
   const r = extractTransactions([['Statement Date 05 JAN 26', 'PREVIOUS BALANCE 100.00', '02 JAN SHOP 10.00', 'SUB-TOTAL 10.00', 'STATEMENT BALANCE 110.00']], 'card');
   assert.deepEqual(r.reconcile, { ok: true, difference: 0 });
+});
+
+test('each row carries its own card, and only the last four digits survive', () => {
+  const r = extractTransactions(multiCard(), 'card');
+  assert.deepEqual(r.accounts.map((a) => a.label), ['UOB One Mastercard •3333', 'UOB Simple Visa •4444']);
+  assert.deepEqual(r.rows.map((x) => x.accountId.slice(-4)), ['3333', '3333', '3333', '3333', '4444', '4444', '4444']);
+  assert.doesNotMatch(JSON.stringify(r), /1111|2222|SAMPLE PERSON/);
+});
+
+test('card number formats; reference numbers are not cards', () => {
+  assert.deepEqual(readNumber('0000-1111-2222-5555 WORLD MASTERCARD 20,000.00', 'card'), { last4: '5555', product: 'World Mastercard' });
+  assert.equal(readNumber('XXXX-XXXX-XXXX-5555 PRINCIPAL', 'card').last4, '5555');
+  assert.equal(readNumber('0000111122225555', 'card').last4, '5555');
+  assert.equal(readNumber('Account No: 1234567890', 'bank').last4, '7890');
+  for (const s of ['1-300-88-5465', 'W10-1808-32001529', 'Tel: 03-6204 7788', 'STATEMENT BALANCE 1,234.56']) assert.equal(readNumber(s, 'card'), null, s);
+});
+
+test('duplicates know about cards, and rows from the first release are recognised', () => {
+  const t = { id: '1', date: '2026-11-11', cents: -1290, description: 'ZUS COFFEE', account: 'card' };
+  const on = (accountId, x = {}) => ({ ...t, accountId, ...x });
+  assert.equal(markDuplicates([on('a')], [on('b')])[0].dup, null);
+  assert.equal(markDuplicates([on('a')], [t])[0].dup, 'ledger');
+  const old = { ...t, id: 'old', date: '2026-11-13', description: 'ZUS COFFEE Get 14% OFF' };
+  const [m] = markDuplicates([on('a')], [old]);
+  assert.deepEqual([m.dup, m.matchId], ['near', 'old']);
+  assert.equal(markDuplicates([on('a')], [{ ...old, date: '2026-12-11' }])[0].dup, null, 'next month is a new purchase');
+  assert.equal(markDuplicates([on('a')], [{ ...old, accountId: 'a' }])[0].dup, null, 'current rows match exactly or not at all');
 });

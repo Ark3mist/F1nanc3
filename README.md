@@ -42,7 +42,7 @@ Protect `main` and use two-factor authentication on GitHub. Anyone who can push 
 ```
 public/            deployed as is
   js/core/         pure logic, no DOM, unit tested
-  js/ui/           screens, inline icons, charts. future.js is a reserved slot
+  js/ui/           screens, inline icons, charts
   js/store.js      encrypted IndexedDB
   sw.js            offline cache and egress guard
   vendor/pdfjs/    pdf.js 6.5.438, legacy build, Apache-2.0
@@ -59,6 +59,8 @@ tests/             unit tests and e2e/smoke.mjs
 - **Duplicates** match on date, amount and description. They are counted, so two real identical purchases on one day both survive.
 - **Recurring** means regular monthly, quarterly or annual spacing with amounts within 25% of the median. Groceries, dining, 7-Eleven, fuel, shopping and healthcare must repeat to the cent.
 - **Spike alerts** need data in each of the three previous months.
+- **Commitments** (loans, family support, rent) are matched to a real statement row first: by the text you give, or by amount, within 10 days of the due day. Only an unmatched one is added, as an expected amount, in months that have data. Matched transfers count as spending.
+- **Cards** are read from the statement and rows are grouped by card. Only the last four digits are stored. Importing a PDF again labels rows saved before cards were tracked instead of duplicating them.
 - **PDF balance check:** if the statement prints opening and closing balances, the imported rows must add up to them exactly. The review screen says so, or shows the difference.
 - **E-wallet top-ups** on a card count as spending, because the app cannot see what the wallet paid for.
 - **Display names** such as Debt & Outstanding, and the combined Dining & Shopping group, exist only on screen (`js/ui/categories.js`). Stored categories are unchanged.
@@ -101,8 +103,7 @@ pdf.js runs on the main thread by design. A worker takes its CSP from HTTP heade
 - PDF extraction is heuristic. Prefer CSV, and compare totals for every PDF.
 - Scanned PDFs are not supported (no OCR).
 - One currency at a time. The symbol is a label and nothing is converted.
-- Bank and card accounts are not separated by institution.
-- Outstanding balances are known only for instalments with a printed counter such as `03/12`. One statement is enough for those.
+- Outstanding balances are known only for instalments with a printed counter such as `03/12`, and for commitments with an end month. They are payments left, not a loan balance. One statement is enough for those.
 
 ## Never commit real statements
 

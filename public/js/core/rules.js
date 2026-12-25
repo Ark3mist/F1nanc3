@@ -6,8 +6,9 @@ export const RECURRING = 'Recurring / Subscriptions';
 export const TRANSFERS = 'Transfers';
 export const UNCATEGORIZED = 'Uncategorized';
 export const SEVEN_ELEVEN = '7-Eleven';
+export const FAMILY = 'Family Support';
 export const CATEGORIES = [INCOME, 'Groceries', DEBT, RECURRING, 'Dining & Food', SEVEN_ELEVEN,
-  'Transport & Fuel', 'Shopping', 'Healthcare', TRANSFERS, UNCATEGORIZED];
+  'Transport & Fuel', 'Shopping', 'Healthcare', FAMILY, TRANSFERS, UNCATEGORIZED];
 /** Neither income nor spending. */
 export const NON_SPEND = new Set([INCOME, TRANSFERS]);
 

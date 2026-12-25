@@ -1,3 +1,5 @@
+import { daysBetween } from './dates.js';
+
 // Duplicate identity = date + amount + description, in canonical form.
 // The canonical string is used directly instead of a digest of it: it lives
 // inside the encrypted vault, and it cannot collide.
@@ -9,21 +11,41 @@ export const fingerprint = (t) => `${t.date}|${t.cents}|${normaliseDescription(t
 /**
  * Mark staged rows that the ledger already holds. Counted, not just matched:
  * two identical RM 2.10 tolls on one day are both real, and if the ledger has
- * one of them only the first is a duplicate.
+ * one of them only the first is a duplicate. The same purchase on two known
+ * cards is two purchases.
+ *
+ * 'near' finds card rows saved by the first release, which stored the posting
+ * date and sometimes extra text. matchId names the ledger row in both cases.
  */
 export function markDuplicates(staged, ledger) {
-  const have = new Map();
-  for (const t of ledger) {
-    const k = fingerprint(t);
-    have.set(k, (have.get(k) ?? 0) + 1);
+  const pool = new Map();
+  const entries = ledger.map((t) => ({ t }));
+  for (const e of entries) {
+    const k = fingerprint(e.t);
+    (pool.get(k) ?? pool.set(k, []).get(k)).push(e);
   }
+  const used = new Set();
   const seen = new Map();
-  return staged.map((r) => {
-    if (!r.date || r.cents == null) return { ...r, dup: null };
+  const out = staged.map((r) => {
+    if (!r.date || r.cents == null) return { ...r, dup: null, matchId: null };
     const k = fingerprint(r);
-    const n = seen.get(k) ?? 0;
-    seen.set(k, n + 1);
-    const inLedger = n < (have.get(k) ?? 0);
-    return { ...r, dup: inLedger ? 'ledger' : n > 0 ? 'file' : null };
+    const free = (pool.get(k) ?? []).filter((e) => !used.has(e));
+    const hit = free.find(({ t }) => t.accountId === r.accountId) ?? free.find(({ t }) => !t.accountId || !r.accountId);
+    if (hit) used.add(hit);
+    const own = `${k}|${r.accountId ?? ''}`;
+    const n = seen.get(own) ?? 0;
+    seen.set(own, n + 1);
+    return { ...r, dup: hit ? 'ledger' : n > 0 ? 'file' : null, matchId: hit?.t.id ?? null };
   });
+  const old = entries.filter((e) => e.t.account === 'card' && !e.t.accountId && !used.has(e));
+  if (old.length) {
+    for (const r of out) {
+      if (r.matchId || r.account !== 'card' || !r.accountId || !r.date || !r.cents) continue;
+      const name = normaliseDescription(r.description);
+      const hit = old.find((e) => !used.has(e) && ((t) => t.cents === r.cents && name && normaliseDescription(t.description).startsWith(name)
+        && daysBetween(r.date, t.date) >= 0 && daysBetween(r.date, t.date) <= 10)(e.t));
+      if (hit) { used.add(hit); r.dup = 'near'; r.matchId = hit.t.id; }
+    }
+  }
+  return out;
 }

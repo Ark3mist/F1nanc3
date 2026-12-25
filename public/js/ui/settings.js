@@ -2,6 +2,7 @@ import { h, card, select, table, num, td, field, dialog, confirmDialog, toast, g
 import { CATEGORIES, NON_SPEND, BUILTIN_RULES, recategorise } from '../core/rules.js';
 import { MIN_PASSPHRASE } from '../core/crypto.js';
 import { label } from './categories.js';
+import { renameAccount } from './accounts.js';
 import { ruleDialog } from './ledger.js';
 import * as store from '../store.js';
 
@@ -81,6 +82,10 @@ export function render({ data, go }) {
           }) }, 'Re-run all rules')),
         h('details', null, h('summary', null, `Built-in keywords (${BUILTIN_RULES.length})`),
           CATEGORIES.map((c) => { const w = BUILTIN_RULES.filter((r) => r.category === c); return w.length > 0 && h('p', null, h('strong', null, `${label(c)}: `), [...new Set(w.map((r) => r.pattern))].join(', ')); }))),
+      Object.keys(data.accounts).length > 0 && card('Cards and accounts', table(['Name', { label: 'Rows', num: 1 }, ''], Object.values(data.accounts).map((a) => h('tr', null,
+        td(a.label), num(data.transactions.filter((t) => t.accountId === a.id).length),
+        td(h('button', { onclick: guard(async () => { if (await renameAccount(a)) again(); }) }, 'Rename'))))),
+      h('p', { class: 'muted' }, 'Only the last four digits of a number are stored.')),
       data.batches.length > 0 && card('Import history', table(['File', 'Imported', { label: 'Rows', num: 1 }, ''], [...data.batches].reverse().map((b) => {
         const live = data.transactions.filter((t) => t.batch === b.id).length;
         return h('tr', null, td(b.name), td(new Date(b.at).toLocaleDateString()), num(live), td(h('button', { onclick: guard(async () => {

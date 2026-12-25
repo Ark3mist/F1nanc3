@@ -36,7 +36,7 @@ pdf("dummy_bank.pdf", [
 ])
 pdf("dummy_cc_statement.pdf", [
     L("DUMMY CARD - FICTIONAL SAMPLE DATA"), L("Statement Date 20 DEC 2026   Payment Due Date 10 JAN 2027"),
-    L("Credit Limit 20,000.00"),
+    L("Credit Limit 20,000.00"), L("SAMPLE VISA **0000-0000-0000-1111** SAMPLE PERSON"),
     [(40, "22 NOV", False), (90, "21 NOV", False), (140, "NETFLIX.COM", False), (540, "54.90", True)],
     [(40, "25 NOV", False), (90, "24 NOV", False), (140, "AMAZON US USD 10.00", False), (540, "44.85", True)],
     [(40, "01 DEC", False), (90, "30 NOV", False), (140, "PAYMENT RECEIVED - THANK YOU", False), (540, "1,600.00 CR", True)],
