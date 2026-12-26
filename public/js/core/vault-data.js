@@ -5,7 +5,7 @@ import { recategorise, SEVEN_ELEVEN } from './rules.js';
 const VERSION = 5;
 
 export const blank = () => ({
-  v: VERSION, transactions: [], rules: [], presets: {}, batches: [], draft: [], commitments: [], accounts: {}, pots: [],
+  v: VERSION, transactions: [], rules: [], presets: {}, batches: [], draft: [], commitments: [], accounts: {}, pots: [], sync: { stamps: {}, deleted: {} },
   settings: { currency: 'MYR', categories: [], discretionary: ['Dining & Food', SEVEN_ELEVEN, 'Shopping', 'Recurring / Subscriptions'], cardMonth: 'due', lastExport: null },
 });
 
@@ -33,6 +33,7 @@ export function normalise(d) {
 export function looksLikeVault(d) {
   const list = (x) => x === undefined || Array.isArray(x);
   return !!d && typeof d === 'object' && Array.isArray(d.transactions) && !!d.settings && typeof d.settings === 'object'
+    && (d.sync === undefined || ['stamps', 'deleted'].every((k) => d.sync?.[k] && Object.values(d.sync[k]).every(Number.isSafeInteger)))
     && ['rules', 'batches', 'draft', 'commitments', 'pots'].every((k) => list(d[k]))
     && d.transactions.every((t) => t && typeof t.id === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) && Number.isSafeInteger(t.cents)
       && typeof t.description === 'string' && typeof t.category === 'string' && typeof t.account === 'string');

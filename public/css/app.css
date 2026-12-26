@@ -223,3 +223,5 @@ dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--s
 .fab { position: fixed; z-index: 9; right: 1rem; bottom: calc(var(--dock) + 14px); display: flex; align-items: center; gap: .35rem; border-radius: 99px; padding: .6rem 1.1rem .6rem .8rem; background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: 0 4px 16px var(--shade); } .fab .icon-svg { width: 22px; height: 22px; stroke-width: 2.2; } .big { font-size: 1.5rem; font-weight: 600; }
 @media (min-width: 1024px) { .fab { right: 28px; bottom: 24px; } }
 @media (max-width: 1023px) { main.view-ledger, main.view-dashboard { padding-bottom: calc(var(--nav) + 84px); } }
+
+.option { display: flex; gap: .7rem; border: 1px solid var(--line); border-radius: 12px; padding: .8rem; cursor: pointer; } .option:has(:checked) { border-color: var(--accent); background: var(--status); } .option input { flex: none; margin-top: .15rem; }

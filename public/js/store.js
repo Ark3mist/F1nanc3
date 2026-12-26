@@ -1,4 +1,5 @@
 // Encrypted persistence. Plaintext exists only in this module's `data`.
+import { mergeVaults, snapshot, track } from './core/merge.js';
 import { blank, looksLikeVault, normalise } from './core/vault-data.js';
 import { createDeviceSession, createSession, isDeviceKdf, open, openWithDeviceKey, seal, validateEnvelope, VaultError } from './core/crypto.js';
 
@@ -13,6 +14,8 @@ let session = null;
 let token = null; // IV of the envelope we last read or wrote
 let queue = Promise.resolve();
 let failure = null;
+let seen = new Map(); // what the vault looked like after the last change
+let beforeMerge = null;
 const listeners = new Set();
 const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('f1nanc3') : null;
 
@@ -68,6 +71,7 @@ async function writeEnvelope(envelope, expected, using = session) {
 
 function adopt(opened, envelope) {
   data = normalise(opened.data);
+  seen = snapshot(data);
   session = opened.session;
   token = envelope.cipher.iv;
   failure = null;
@@ -122,6 +126,7 @@ function save() {
 /** Change the vault and persist it. Rejects if the encrypted write failed. */
 export async function update(fn) {
   const result = fn(data);
+  seen = track(seen, data);
   await save();
   if (failure) throw failure;
   return result;
@@ -193,6 +198,30 @@ export async function restore({ env, opened }) {
   await writeEnvelope(sealed, undefined, next);
   adopt({ data: content, session: next }, sealed);
   channel?.postMessage('lock');
+}
+
+/** What combining would do. Nothing is changed. */
+export const previewMerge = ({ opened }) => mergeVaults(structuredClone(data), normalise(structuredClone(opened.data)));
+
+async function replaceData(next) {
+  await queue;
+  data = next;
+  seen = snapshot(data);
+  await save();
+  if (failure) throw failure;
+}
+
+export async function applyMerge({ data: merged }) {
+  const old = structuredClone(data);
+  await replaceData(merged);
+  beforeMerge = old;
+}
+export const canUndoMerge = () => beforeMerge !== null;
+/** Until the app is closed. Changes made since the merge are lost too. */
+export async function undoMerge() {
+  const old = beforeMerge;
+  beforeMerge = null;
+  await replaceData(old);
 }
 
 export async function wipe() {

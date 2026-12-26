@@ -62,6 +62,7 @@ tests/             unit tests and e2e/smoke.mjs
 - **Recurring** means regular monthly, quarterly or annual spacing with amounts within 25% of the median. Groceries, dining, 7-Eleven, fuel, shopping and healthcare must repeat to the cent.
 - **Spike alerts** need data in each of the three previous months.
 - **Custom categories**: type `SETEL = Petrol` under Vault & Rules. The category is created if needed and the merchant is remembered for past and future rows.
+- **Two devices**: export a backup on one and combine it on the other. `js/core/merge.js` merges row by row: the later edit wins, deletions are kept, and a statement imported on both counts once. The result does not depend on the order. There is a preview first and an undo until the app is closed.
 - **Cash**: the Cash button (or `Alt+C`) records a payment in one step and remembers the category for the same description. If the bank statement shows withdrawals, the dashboard reports how much of that cash is not recorded.
 - **Ledger colours** follow the dashboard category colours. A filled dot means a payment repeats on a regular cycle; a ring means a recurring bill seen once so far.
 - **Bulk edit**: in the Ledger, filter or search, tap Select rows, then change many categories at once. The merchant can be remembered, and the change can be undone until you do something else.

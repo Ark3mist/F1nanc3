@@ -41,15 +41,35 @@ export async function exportBackup() {
 /** Works from the lock screen too, so a new device can be set up from a backup. */
 export async function importBackup(currentCount) {
   const found = await dialog({
-    title: 'Restore backup', submit: 'Check backup',
+    title: 'Open a backup', submit: 'Check backup',
     body: h('div', { class: 'stack' }, field('Backup file', h('input', { type: 'file', name: 'file', accept: '.json,application/json', required: true })),
       field('Passphrase of that backup', h('input', { type: 'password', name: 'pass', autocomplete: 'off' }), 'Leave empty if the file has none.')),
     onSubmit: async (fd) => store.inspectBackup(await fd.get('file').text(), fd.get('pass')),
   });
   if (!found) return false;
-  const now = currentCount == null ? 'any vault on this device' : `the current vault (${currentCount} transactions)`;
   const when = new Date(found.env.savedAt).toLocaleString();
-  if (!await confirmDialog('Replace the vault?', `The backup from ${when} holds ${found.count} transactions. It will replace ${now}. This cannot be undone.`, 'Replace')) return false;
+  const intro = h('p', null, `The backup from ${when} holds ${found.count} transactions.`);
+  if (!currentCount) {
+    if (!await confirmDialog('Restore this backup?', `The backup from ${when} holds ${found.count} transactions. It becomes the content of this app.`, 'Restore', false)) return false;
+  } else {
+    const plan = store.previewMerge(found);
+    const { added, updated, removed, duplicates, other } = plan.report;
+    const rows = (n, text) => n > 0 && h('li', null, `${n} ${n === 1 ? 'row' : 'rows'} ${text}`);
+    const nothing = !added && !updated && !removed && !duplicates && !other;
+    const option = (value, title, text, checked) => h('label', { class: 'option' }, h('input', { type: 'radio', name: 'how', value, checked }), h('span', null, h('strong', null, title), text));
+    const how = await dialog({ title: 'Combine or replace?', submit: 'Continue', body: h('div', { class: 'stack' }, intro,
+      option('merge', 'Combine with this device', h('ul', { class: 'notes' }, nothing ? h('li', null, 'Nothing new. Both are the same.') : [rows(added, 'added'), rows(updated, 'updated by a later edit'), rows(removed, 'removed, because they were deleted there'),
+        rows(duplicates, 'found on both, counted once'), other > 0 && h('li', null, `${other} other changes, such as rules, categories or commitments`)]), true),
+      option('replace', 'Replace this device', h('small', { class: 'block' }, `Deletes the ${currentCount} transactions here and uses the backup instead. This cannot be undone.`), false)),
+    onSubmit: (fd) => fd.get('how') });
+    if (!how) return false;
+    if (how === 'merge') {
+      await store.applyMerge(plan);
+      toast(`Combined. ${store.state().transactions.length} transactions in total.`);
+      return true;
+    }
+    if (!await confirmDialog('Replace everything here?', `The ${currentCount} transactions on this device will be deleted.`, 'Replace')) return false;
+  }
   await store.restore(found);
   toast('Backup restored.');
   return true;
@@ -143,9 +163,16 @@ export function render({ data, go }) {
     persisted.textContent = p ? 'Protected: the browser will not evict it automatically.' : 'Not protected: the browser may delete it under storage pressure. Install the app and keep backups.';
   });
   const last = data.settings.lastExport;
-  const backup = card('Backup', h('p', null, `Last export: ${last ? new Date(last).toLocaleString() : 'never'}.`), h('p', { class: 'muted' }, 'Browser storage: ', persisted),
-      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: guard(async () => { await exportBackup(); again(); }) }, 'Export backup'),
-        h('button', { onclick: guard(async () => { if (await importBackup(data.transactions.length)) again(); }) }, 'Restore backup')));
+  const backup = card('Backup and other devices', h('p', null, `Last export: ${last ? new Date(last).toLocaleString() : 'never'}.`), h('p', { class: 'muted' }, 'Browser storage: ', persisted),
+      store.canUndoMerge() && h('p', { class: 'note good' }, 'The last backup was combined with this device. ', h('button', { class: 'link', onclick: guard(async () => {
+        if (!await confirmDialog('Undo the combine?', 'This device goes back to how it was just before. Changes made since then are lost too.', 'Undo')) return;
+        await store.undoMerge();
+        toast('Combine undone.');
+        again();
+      }) }, 'Undo'), ' until you close the app.'),
+      h('details', null, h('summary', null, 'Use two devices'), h('ol', { class: 'notes' }, ['Export a backup on the first device.', 'On the second, choose Combine or restore, then Combine.', 'Export from the second and combine it on the first. Both are now the same.'].map((x) => h('li', null, x)))),
+      h('div', { class: 'row end' }, h('button', { class: 'primary', onclick: guard(async () => { await exportBackup(); again(); }) }, 'Export backup'),
+        h('button', { onclick: guard(async () => { if (await importBackup(data.transactions.length)) again(); }) }, 'Combine or restore')));
   backup.classList.add('first');
   return h('div', { class: 'stack' }, h('h1', null, 'Vault & Rules'), h('div', { class: 'cols settings' },
     h('div', { class: 'col' },

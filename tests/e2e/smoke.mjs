@@ -81,10 +81,10 @@ try {
     const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('dialog').getByRole('button', { name: 'Export' }).click()]);
     const text = readFileSync(await dl.path(), 'utf8');
     assert.equal(JSON.parse(text).format, 'safevault-plain');
-    await page.getByRole('button', { name: 'Restore backup' }).click();
+    await page.getByRole('button', { name: 'Combine or restore' }).click();
     await page.getByLabel('Backup file').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(text) });
     await page.getByRole('button', { name: 'Check backup' }).click();
-    await page.getByRole('button', { name: 'Replace' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Restore', exact: true }).click();
     await page.getByText('Backup restored.').waitFor();
     await page.getByRole('button', { name: 'Add passphrase' }).click();
     await page.getByRole('dialog').locator('[name=a]').fill(PASS);
@@ -207,11 +207,11 @@ try {
     await page.getByRole('button', { name: 'Wipe', exact: true }).click();
     await page.getByText('No data yet').waitFor();
     await tab('Vault & Rules');
-    await page.getByRole('button', { name: 'Restore backup' }).click();
+    await page.getByRole('button', { name: 'Combine or restore' }).click();
     await page.getByLabel('Backup file').setInputFiles({ name: 'v.json', mimeType: 'application/json', buffer: readFileSync(backup) });
     await page.getByLabel('Passphrase of that backup').fill(PASS);
     await page.getByRole('button', { name: 'Check backup' }).click();
-    await page.getByRole('button', { name: 'Replace' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Restore', exact: true }).click();
     await page.getByText('Backup restored.').waitFor();
     await tab('Dashboard');
     await page.getByText('Where to cut').waitFor();
@@ -387,6 +387,35 @@ try {
     await page.getByText('0 selected').waitFor();
     await page.getByRole('button', { name: 'Cancel' }).click();
     await page.getByLabel('Search').fill('');
+    await tab('Dashboard');
+  });
+
+  await step('combine a backup from another device: preview, apply, undo; replace is still possible to refuse', async () => {
+    const theirs = { format: 'safevault-plain', version: 1, savedAt: '2026-12-26T00:00:00.000Z', data: { v: 5, rules: [], batches: [], draft: [], commitments: [], pots: [], accounts: {}, presets: {}, settings: { categories: [] },
+      transactions: [{ id: 'phone-1', date: '2026-11-12', description: 'PHONE LUNCH', cents: -1500, account: 'cash', category: 'Dining & Food', catSource: 'manual' },
+        { id: 'phone-2', date: '2026-07-03', description: 'TNB BILL PAYMENT 220114', cents: -14820, account: 'bank', category: 'Recurring / Subscriptions', catSource: 'builtin' }] } };
+    const pick = async () => {
+      await tab('Vault & Rules');
+      await page.getByRole('button', { name: 'Combine or restore' }).click();
+      await page.getByLabel('Backup file').setInputFiles({ name: 'phone.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(theirs)) });
+      await page.getByRole('button', { name: 'Check backup' }).click();
+      await page.getByText('Combine or replace?').waitFor();
+    };
+    const total = async () => { await tab('Ledger'); await page.getByLabel('Search').fill(''); return Number((await page.getByText(/^\d+ transactions\. In/).innerText()).match(/^\d+/)[0]); };
+    const before = await total();
+    await pick();
+    await page.getByText('1 row added').waitFor();
+    await page.getByText('1 row found on both, counted once').waitFor();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByText(`Combined. ${before + 1} transactions in total.`).waitFor();
+    assert.equal(await total(), before + 1);
+    await pick();
+    await page.getByText('Nothing new. Both are the same.').waitFor();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).last().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Undo' }).click();
+    await page.getByText('Combine undone.').waitFor();
+    assert.equal(await total(), before);
     await tab('Dashboard');
   });
 
