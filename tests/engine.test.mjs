@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as csv from '../public/js/core/csv.js';
 import { categorise, recategorise, suggestPattern, CATEGORIES, DEBT, INCOME, TRANSFERS, UNCATEGORIZED } from '../public/js/core/rules.js';
 import { detectRecurring, installmentProgress, merchantKey } from '../public/js/core/recurring.js';
-import { normalise } from '../public/js/core/vault-data.js';
+import { blank, looksLikeVault, normalise } from '../public/js/core/vault-data.js';
 import { applyCommitments, dueDate, paymentsLeft } from '../public/js/core/commitments.js';
 import { withBudgetMonth } from '../public/js/core/budget.js';
 import { payAgainstYear, review, topUpFee } from '../public/js/core/review.js';
@@ -313,4 +313,18 @@ test('bulk change: by hand, or remembered, and fully undone', () => {
   assert.deepEqual([rule.others, d.transactions.map((t) => t.category), d.rules.length], [1, ['Shopping', 'Shopping', 'Transport & Fuel'], 2]);
   bulkUndo(d, rule.undo);
   assert.deepEqual(d, start);
+});
+
+test('older vaults are asked about the passphrase once; new ones are not', () => {
+  const old = normalise({ v: 4, rules: [], settings: {}, transactions: [] });
+  assert.equal(old.settings.askPassphrase, true);
+  delete old.settings.askPassphrase;
+  assert.equal(normalise(old).settings.askPassphrase, undefined);
+  assert.equal(blank().settings.askPassphrase, undefined);
+});
+
+test('plain backups are checked before use', () => {
+  const good = { ...blank(), transactions: [{ ...tx('2026-01-01', 'KFC', -100), account: 'cash' }] };
+  assert.equal(looksLikeVault(good), true);
+  for (const bad of [null, {}, { ...good, rules: 'x' }, { ...good, transactions: [{ ...good.transactions[0], cents: 1.5 }] }, { ...good, transactions: [{ ...good.transactions[0], date: 'soon' }] }]) assert.equal(looksLikeVault(bad), false);
 });

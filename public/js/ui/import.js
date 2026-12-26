@@ -11,6 +11,7 @@ import { detectBank, makeAccount, readNumber } from '../core/accounts.js';
 import { categoryOptions } from './categories.js';
 import { accountSelect } from './accounts.js';
 import { icon } from './icons.js';
+import { addCash } from './cash.js';
 import { ACCOUNTS } from './ledger.js';
 
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -191,7 +192,7 @@ function payslipCard(go) {
     go('import');
   }) }, h('div', { class: 'form-grid' }, payslipFields()), error, h('p', { class: 'muted' }, PAYSLIP_HINT),
   h('div', { class: 'row' }, h('button', { type: 'submit' }, 'Add payslip to review'),
-    h('button', { type: 'button', onclick: guard(async () => { await cashDialog(); go('import'); }) }, 'Cash or one-off entry')));
+    h('button', { type: 'button', onclick: guard(async () => { await addCash(); go('import'); }) }, 'Cash payment')));
   return card('Manual entry', form);
 }
 
@@ -207,25 +208,6 @@ function presetCard(data, go) {
     go('import');
   }, { disabled: !mapper })) : null,
   h('p', { class: 'muted' }, all.length ? 'A known bank format is recognised by its column headings, so you rarely need this.' : 'None yet. The first time you map a CSV, its layout is saved here and reused.'));
-}
-
-async function cashDialog() {
-  const row = await dialog({
-    title: 'Cash or one-off entry', submit: 'Add to review',
-    body: h('div', { class: 'stack' },
-      field('Date', h('input', { type: 'date', name: 'date', value: today(), required: true })),
-      field('Description', h('input', { name: 'description', required: true, maxlength: 200 })),
-      field('Amount', h('input', { name: 'amount', inputmode: 'decimal', required: true })),
-      field('Direction', select([['out', 'Money out'], ['in', 'Money in']], 'out', null, { name: 'dir' })),
-      field('Category', select([['', 'Detect from description'], ...categoryOptions()], '', null, { name: 'category' }))),
-    onSubmit: (fd) => {
-      const a = parseAmount(fd.get('amount'));
-      if (!a?.cents) throw new Error('Enter a valid amount.');
-      const cents = Math.abs(a.cents) * (fd.get('dir') === 'out' ? -1 : 1);
-      return { date: fd.get('date'), description: fd.get('description').trim(), cents, account: 'cash', flags: [], ...(fd.get('category') ? { category: fd.get('category'), catSource: 'manual' } : {}) };
-    },
-  });
-  if (row) await stage([row], 'Manual entry');
 }
 
 /** Duplicates that can still teach the ledger something: which card it was. */
@@ -357,7 +339,7 @@ function stagingView(data, go) {
 
   return card('Review before saving',
     notices.map(([kind, text]) => h('p', { class: `note ${kind}` }, text)),
-    h('p', { class: 'muted' }, 'Nothing here is in the ledger yet. Negative amounts are money out. This draft is kept encrypted if the app locks.'),
+    h('p', { class: 'muted' }, 'Nothing here is in the ledger yet. Negative amounts are money out. This draft is kept if you close the app.'),
     accountPicker(data, go),
     summary,
     table(['', 'Date', 'Description', `Amount (${cur})`, 'Category', 'Source', 'Checks', ''], body, 'staging'),

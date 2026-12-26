@@ -2,11 +2,11 @@ import { h, card, select, table, num, td, dialog, field, toast, guard } from './
 import { formatMoney, formatNumber } from '../core/money.js';
 import { monthLabel } from '../core/dates.js';
 import { budgetMonth, withBudgetMonth } from '../core/budget.js';
-import { DEBT, NON_SPEND, recategorise, suggestPattern } from '../core/rules.js';
-import { detectRecurring, isPenalty } from '../core/recurring.js';
+import { DEBT, NON_SPEND, RECURRING, recategorise, suggestPattern } from '../core/rules.js';
+import { detectRecurring, installmentProgress, isPenalty } from '../core/recurring.js';
 import { spentOn } from '../core/accounts.js';
 import { normaliseDescription } from '../core/dedupe.js';
-import { categoryOptions, filterOptions, label, matches } from './categories.js';
+import { categoryOptions, filterOptions, inkOf, label, matches } from './categories.js';
 import { bulkCategorise, bulkUndo, ensureCategory } from '../core/custom.js';
 import { accountFilters, groupKey, groupName, inAccount, pickAccount, rankKey } from './accounts.js';
 import * as store from '../store.js';
@@ -74,6 +74,8 @@ export function render({ data, go }) {
   const cur = data.settings.currency;
   const recurring = new Map();
   for (const r of detectRecurring(data.transactions)) for (const id of r.ids) recurring.set(id, r);
+  // One statement cannot prove a pattern, so known bills and plans count too.
+  const isExpected = (t) => t.cents < 0 && (t.category === RECURRING || !!installmentProgress(t.description));
   const months = [...new Set(ledger.map(budgetMonth))].sort().reverse();
   let shown = PAGE;
   const body = h('div');
@@ -84,7 +86,7 @@ export function render({ data, go }) {
     const q = normaliseDescription(f.q);
     const rows = ledger.filter((t) => (!f.month || budgetMonth(t) === f.month)
       && (!f.category || matches(f.category, t.category)) && inAccount(f.account, t)
-      && (!f.recurring || recurring.has(t.id))
+      && (!f.recurring || recurring.has(t.id) || isExpected(t))
       && (!q || normaliseDescription(t.description).includes(q) || formatNumber(Math.abs(t.cents)).includes(q)))
       .sort((a, b) => (f.grouped ? rank(a) - rank(b) : 0) || compare(a, b));
     const sum = (g) => rows.filter(g).reduce((a, t) => a + t.cents, 0);
@@ -101,11 +103,13 @@ export function render({ data, go }) {
       }
       visible.push(rowOf(t));
     }
+    const legend = rows.some((t) => recurring.has(t.id) || isExpected(t));
     const loose = f.account.startsWith('none:') && rows.length;
     body.replaceChildren(
       loose ? h('p', { class: 'note info' }, 'These rows were imported before cards were tracked. Import the same PDF again to label them, or ',
         h('button', { class: 'link', onclick: () => assign(rows) }, `assign these ${rows.length} rows to a card`), '.') : '',
       h('p', { class: 'muted' }, `${rows.length} transactions. In ${formatMoney(sum((t) => t.cents > 0), cur)}, out ${formatMoney(-sum((t) => t.cents < 0), cur)}. Raw totals, including transfers.${f.month && rows.some((t) => t.month) ? ' Card rows are listed under the month their bill is due.' : ''}`),
+      legend ? h('p', { class: 'dot-legend' }, h('span', null, h('i', { class: 'rec-dot' }), 'repeats regularly'), h('span', null, h('i', { class: 'rec-dot once' }), 'recurring bill, seen once so far')) : '',
       table(['Date', 'Description', 'Source', 'Category', { label: `Amount (${cur})`, num: 1 }, ''], visible, f.grouped ? 'ledger grouped' : 'ledger'),
       rows.length > shown ? h('button', { onclick: () => { shown += PAGE; update(); } }, `Show ${Math.min(PAGE, rows.length - shown)} more`) : '');
   };
@@ -193,11 +197,13 @@ export function render({ data, go }) {
 
   const rowOf = (t) => {
     const rec = recurring.get(t.id);
+    const expected = isExpected(t);
+    const repeats = rec ? `Repeats ${rec.cadence}` : expected ? 'Recurring bill or plan, seen once so far' : null;
     return h('tr', null, h('td', { class: 'nowrap' }, t.date),
       td(selecting && !t.payslip && h('input', { type: 'checkbox', class: 'pick', checked: picked.has(t.id), 'aria-label': `Select ${t.description} ${t.date}`, onchange: () => toggle(t) }),
-        h('button', { class: 'link left tap', title: 'Edit, or create a category rule', onclick: () => (selecting ? !t.payslip && toggle(t) : matchMedia('(min-width: 1024px)').matches ? saveRule(t) : edit(t)) }, t.description),
-        t.category === DEBT && t.cents < 0 ? h('span', { class: 'chip debt' }, isPenalty(t) ? 'Debt / Interest or late fee' : rec ? 'Debt / Recurring outstanding' : 'Debt')
-          : rec && h('span', { class: 'chip' }, `Recurring ${rec.cadence}`),
+        h('button', { class: 'link left tap', style: { color: inkOf(t.category) }, title: 'Edit, or create a category rule', onclick: () => (selecting ? !t.payslip && toggle(t) : matchMedia('(min-width: 1024px)').matches ? saveRule(t) : edit(t)) }, 
+          repeats && h('span', { class: `rec-dot ${rec ? '' : 'once'}`, role: 'img', 'aria-label': `${repeats}.`, title: repeats }), t.description),
+        t.category === DEBT && t.cents < 0 && h('span', { class: 'chip debt' }, isPenalty(t) ? 'Debt / Interest or late fee' : rec || expected ? 'Debt / Recurring outstanding' : 'Debt'),
         t.payslip && h('small', { class: 'block' }, `Gross ${formatNumber(t.payslip.gross)}, deductions ${formatNumber(t.payslip.deductions)}`)),
       td(groupName(data, groupKey(t)), h('span', { class: 'only-small' }, ` • ${label(t.category)}`)),
       td(select(categoryOptions(), t.category, guard((category) => setCategory(t, category)), { 'aria-label': `Category for ${t.description}` })),

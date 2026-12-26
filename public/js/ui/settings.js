@@ -5,7 +5,7 @@ import { allCategories, deleteCategory, ensureCategory, parseShortcut, remember,
 import { label } from './categories.js';
 import { renameAccount } from './accounts.js';
 import { ruleDialog } from './ledger.js';
-import { apply as applyUpdate, check as checkUpdate, onUpdate, updateState } from './updates.js';
+import { apply as applyUpdate, check as checkUpdate, onUpdate, updateLabel, updateState } from './updates.js';
 import { RELEASES, VERSION } from '../version.js';
 import * as store from '../store.js';
 
@@ -15,8 +15,17 @@ export const AUTO_LOCK_MINUTES = 15;
 const pw = (name, auto) => h('input', { type: 'password', name, autocomplete: auto, required: true });
 
 export async function exportBackup() {
-  const env = await store.exportVault();
-  const name = `f1nanc3-vault-${new Date().toISOString().slice(0, 10)}.json`;
+  let passphrase = '';
+  if (!store.hasPassphrase()) {
+    const choice = await dialog({ title: 'Export backup', submit: 'Export',
+      body: h('div', { class: 'stack' }, field('Protect the file with a passphrase', h('input', { type: 'password', name: 'p', autocomplete: 'new-password' }), `Optional, at least ${MIN_PASSPHRASE} characters. You need it to restore the file.`),
+        h('p', { class: 'note warn' }, 'If you leave this empty, anyone who gets the file can read your finances. Do not email it or put it in a shared folder.')),
+      onSubmit: (fd) => { const p = fd.get('p'); if (p && p.length < MIN_PASSPHRASE) throw new Error(`Use at least ${MIN_PASSPHRASE} characters, or leave it empty.`); return { p }; } });
+    if (!choice) return;
+    passphrase = choice.p;
+  }
+  const env = await store.exportVault(passphrase);
+  const name = `safevault-backup-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([JSON.stringify(env)], name, { type: 'application/json' });
   // Installed iOS apps handle downloads poorly; the share sheet offers "Save to Files".
   if (navigator.standalone && navigator.canShare?.({ files: [file] })) {
@@ -26,15 +35,15 @@ export async function exportBackup() {
   const url = URL.createObjectURL(file);
   h('a', { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
-  toast('Encrypted backup exported. Keep it somewhere other than this device.');
+  toast('Backup exported. Keep it somewhere other than this device.');
 }
 
 /** Works from the lock screen too, so a new device can be set up from a backup. */
 export async function importBackup(currentCount) {
   const found = await dialog({
-    title: 'Restore encrypted backup', submit: 'Check backup',
-    body: h('div', { class: 'stack' }, field('Vault file', h('input', { type: 'file', name: 'file', accept: '.json,application/json', required: true })),
-      field('Passphrase of that backup', pw('pass', 'current-password'), 'The one in use when the backup was made.')),
+    title: 'Restore backup', submit: 'Check backup',
+    body: h('div', { class: 'stack' }, field('Backup file', h('input', { type: 'file', name: 'file', accept: '.json,application/json', required: true })),
+      field('Passphrase of that backup', h('input', { type: 'password', name: 'pass', autocomplete: 'off' }), 'Leave empty if the file has none.')),
     onSubmit: async (fd) => store.inspectBackup(await fd.get('file').text(), fd.get('pass')),
   });
   if (!found) return false;
@@ -74,6 +83,24 @@ function shortcut(again) {
   }) }, h('div', { class: 'row' }, input, h('button', { type: 'submit', class: 'primary' }, 'Remember')), error);
 }
 
+function passphraseCard(again) {
+  const pair = () => [field('New passphrase', pw('a', 'new-password'), `At least ${MIN_PASSPHRASE} characters. It cannot be recovered if you forget it.`), field('Repeat new passphrase', pw('b', 'new-password'))];
+  const both = (fd) => { if (fd.get('a') !== fd.get('b')) throw new Error('The new passphrases do not match.'); return fd.get('a'); };
+  const run = (title, submit, body, onSubmit, done) => guard(async () => { if (await dialog({ title, submit, body: h('div', { class: 'stack' }, body()), onSubmit: async (fd) => { await onSubmit(fd); return true; } })) { toast(done); again(); } });
+  const old = () => field('Current passphrase', pw('old', 'current-password'));
+  if (!store.hasPassphrase()) {
+    return card('Passphrase', h('p', null, 'Off. The app opens straight away.'),
+      h('p', { class: 'muted' }, 'Anyone who can use this device can see your finances. Add a passphrase before you share the device.'),
+      h('div', { class: 'row' }, h('button', { onclick: run('Add passphrase', 'Add', pair, (fd) => store.setPassphrase(null, both(fd)), 'Passphrase added. Export a new backup now.') }, 'Add passphrase')));
+  }
+  return card('Passphrase', h('p', null, `On. Locks after ${AUTO_LOCK_MINUTES} minutes without activity.`), h('div', { class: 'row' },
+    h('button', { onclick: () => store.lock() }, 'Lock vault now'),
+    h('button', { onclick: run('Change passphrase', 'Change', () => [old(), pair(), h('p', { class: 'muted' }, 'Older backup files still open with the old passphrase. If it was exposed, delete them.')],
+      (fd) => store.setPassphrase(fd.get('old'), both(fd)), 'Passphrase changed. Export a new backup now.') }, 'Change passphrase'),
+    h('button', { onclick: run('Remove passphrase', 'Remove', () => [old(), h('p', { class: 'muted' }, 'Anyone who can use this device will be able to see your finances.')],
+      (fd) => store.setPassphrase(fd.get('old'), null), 'Passphrase removed.') }, 'Remove passphrase')));
+}
+
 function versionCard() {
   const text = h('p', { role: 'status' });
   const button = h('button', { onclick: () => (updateState().status === 'ready' ? applyUpdate() : checkUpdate()) });
@@ -83,7 +110,7 @@ function versionCard() {
     text.textContent = { idle: `You have version ${VERSION}.`, checking: 'Checking…', current: `Version ${VERSION} is the latest. A release can take up to 10 minutes to appear.`,
       ready: `Version ${info?.version ?? 'new'} is ready. You have ${VERSION}.`, updating: 'Updating…', offline: 'You are offline. Connect to the internet to check.',
       failed: 'The update could not be downloaded and verified. Nothing was changed. Try again later.', unavailable: 'Updates are not available in this browser mode.' }[status];
-    button.textContent = waiting ? 'Update and lock' : 'Check for updates';
+    button.textContent = waiting ? updateLabel() : 'Check for updates';
     button.className = waiting ? 'primary' : '';
     button.disabled = status === 'checking' || status === 'updating';
     notes.replaceChildren(...(waiting ? info.notes : []).map((n) => h('li', null, n)));
@@ -117,7 +144,7 @@ export function render({ data, go }) {
   });
   const last = data.settings.lastExport;
   const backup = card('Backup', h('p', null, `Last export: ${last ? new Date(last).toLocaleString() : 'never'}.`), h('p', { class: 'muted' }, 'Browser storage: ', persisted),
-      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: guard(async () => { await exportBackup(); again(); }) }, 'Export encrypted backup'),
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: guard(async () => { await exportBackup(); again(); }) }, 'Export backup'),
         h('button', { onclick: guard(async () => { if (await importBackup(data.transactions.length)) again(); }) }, 'Restore backup')));
   backup.classList.add('first');
   return h('div', { class: 'stack' }, h('h1', null, 'Vault & Rules'), h('div', { class: 'cols settings' },
@@ -166,20 +193,7 @@ export function render({ data, go }) {
         })) }), label(c))))),
       categoryCard(data, again),
       versionCard(),
-      card('Passphrase and lock', h('p', { class: 'muted' }, `Locks automatically after ${AUTO_LOCK_MINUTES} minutes without activity.`), h('div', { class: 'row' }, h('button', { onclick: () => store.lock() }, 'Lock vault now'), h('button', { onclick: guard(async () => {
-        const ok = await dialog({
-          title: 'Change passphrase', submit: 'Change',
-          body: h('div', { class: 'stack' }, field('Current passphrase', pw('old', 'current-password')),
-            field('New passphrase', pw('a', 'new-password'), `At least ${MIN_PASSPHRASE} characters.`), field('Repeat new passphrase', pw('b', 'new-password')),
-            h('p', { class: 'muted' }, 'Older backup files still open with the old passphrase. If it was exposed, delete them.')),
-          onSubmit: async (fd) => {
-            if (fd.get('a') !== fd.get('b')) throw new Error('The new passphrases do not match.');
-            await store.changePassphrase(fd.get('old'), fd.get('a'));
-            return true;
-          },
-        });
-        if (ok) toast('Passphrase changed. Export a new backup now.');
-      }) }, 'Change passphrase'))),
+      passphraseCard(again),
       backup,
       card('Danger zone', h('button', { class: 'danger', onclick: guard(wipeDevice) }, 'Wipe device data')))));
 }

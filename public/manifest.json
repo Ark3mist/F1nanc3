@@ -1,13 +1,14 @@
 {
   "name": "SafeVault Offline",
   "short_name": "SafeVault",
-  "description": "Offline, encrypted personal finance tracker",
+  "description": "Offline personal finance tracker",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#0b1116",
   "theme_color": "#0b1116",
+  "shortcuts": [{ "name": "Add cash payment", "short_name": "Add cash", "url": "./?add=cash" }],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

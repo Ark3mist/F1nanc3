@@ -57,6 +57,17 @@ export async function createSession(passphrase, iterations = ITERATIONS) {
   return { key: await deriveKey(passphrase, kdf), kdf };
 }
 
+/**
+ * No passphrase: a random key that the browser keeps and never reveals. It
+ * keeps the storage format and damage detection the same, but anyone who can
+ * open the app on this device can read the ledger.
+ */
+export const isDeviceKdf = (kdf) => kdf?.name === 'DEVICE';
+export async function createDeviceSession(key) {
+  return { key: key ?? await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']),
+    kdf: { name: 'DEVICE', hash: 'none', iterations: 0, salt: '' } };
+}
+
 /** Encrypt with a new random 96-bit IV on every call. */
 export async function seal(data, session, rev) {
   const iv = random(12);
@@ -87,8 +98,18 @@ export function validateEnvelope(e) {
 
 export async function open(envelope, passphrase) {
   validateEnvelope(envelope);
+  return decrypt(envelope, () => deriveKey(passphrase, envelope.kdf), 'Wrong passphrase, or the vault data is damaged.');
+}
+
+/** Opens a vault that has no passphrase. Never used for backup files. */
+export async function openWithDeviceKey(envelope, key) {
+  if (!isDeviceKdf(envelope?.kdf) || !key) throw new VaultError('format', 'The key for this vault is missing. Restore a backup.');
+  return decrypt(envelope, () => key, 'The vault data is damaged. Restore a backup.');
+}
+
+async function decrypt(envelope, getKey, message) {
   try {
-    const key = await deriveKey(passphrase, envelope.kdf);
+    const key = await getKey();
     const plain = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: fromBase64(envelope.cipher.iv), additionalData: headerBytes(envelope), tagLength: 128 },
       key, fromBase64(envelope.ciphertext),
@@ -96,6 +117,6 @@ export async function open(envelope, passphrase) {
     return { data: JSON.parse(td.decode(plain)), session: { key, kdf: { ...envelope.kdf } } };
   } catch {
     // GCM cannot tell a wrong key from tampered data. Neither can we.
-    throw new VaultError('auth', 'Wrong passphrase, or the vault data is damaged.');
+    throw new VaultError('auth', message);
   }
 }

@@ -52,7 +52,7 @@ export function toast(message, kind = 'info') {
  * Modal form. onSubmit(formData) may throw to show an error and stay open.
  * Resolves with its return value, or null when cancelled.
  */
-export function dialog({ title, body, submit = 'OK', danger = false, onSubmit = () => true }) {
+export function dialog({ title, body, submit = 'OK', cancel = 'Cancel', danger = false, onSubmit = () => true }) {
   return new Promise((resolve) => {
     const error = h('p', { class: 'error', role: 'alert' });
     const ok = h('button', { type: 'submit', class: danger ? 'danger' : 'primary' }, submit);
@@ -68,7 +68,7 @@ export function dialog({ title, body, submit = 'OK', danger = false, onSubmit = 
         } catch (err) { error.textContent = err.message; } finally { ok.disabled = false; }
       },
     }, h('h2', null, title), body, error,
-    h('div', { class: 'row end' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'), ok));
+    h('div', { class: 'row end' }, h('button', { type: 'button', onclick: () => dlg.close() }, cancel), ok));
     const dlg = h('dialog', { onclose: () => { dlg.remove(); resolve(result); } }, form);
     document.body.append(dlg);
     dlg.showModal();

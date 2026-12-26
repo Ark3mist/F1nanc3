@@ -34,3 +34,9 @@ export const grouped = (byCategory) => groups()
 /** A ledger filter value is either one category or a combined group. */
 export const matches = (filter, category) => (groups().find((g) => g.name === filter)?.cats ?? [filter]).includes(category);
 export const filterOptions = () => [...categoryOptions(), ['Dining & Shopping', 'Dining & Shopping (both)']];
+
+/** Description colour: the dashboard colour, moved towards the text colour so it stays readable. */
+export function inkOf(category) {
+  const g = groups().find((x) => x.cats.includes(category));
+  return g ? `color-mix(in oklab, ${g.color} 62%, var(--ink))` : 'var(--ink)';
+}

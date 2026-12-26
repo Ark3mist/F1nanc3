@@ -2,7 +2,7 @@
 import { inferPayMonths } from './budget.js';
 import { recategorise, SEVEN_ELEVEN } from './rules.js';
 
-const VERSION = 4;
+const VERSION = 5;
 
 export const blank = () => ({
   v: VERSION, transactions: [], rules: [], presets: {}, batches: [], draft: [], commitments: [], accounts: {}, pots: [],
@@ -23,6 +23,17 @@ export function normalise(d) {
   out.transactions = recategorise(out.transactions.map(unglue), out.rules).transactions;
   out.draft = recategorise(out.draft.map(unglue), out.rules).transactions;
   out.transactions = inferPayMonths(out.transactions);
+  // v5 made the passphrase optional. Asked once, never changed silently.
+  out.settings.askPassphrase = true;
   out.v = VERSION;
   return out;
+}
+
+/** A plain backup is not authenticated, so check its shape before using it. */
+export function looksLikeVault(d) {
+  const list = (x) => x === undefined || Array.isArray(x);
+  return !!d && typeof d === 'object' && Array.isArray(d.transactions) && !!d.settings && typeof d.settings === 'object'
+    && ['rules', 'batches', 'draft', 'commitments', 'pots'].every((k) => list(d[k]))
+    && d.transactions.every((t) => t && typeof t.id === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) && Number.isSafeInteger(t.cents)
+      && typeof t.description === 'string' && typeof t.category === 'string' && typeof t.account === 'string');
 }

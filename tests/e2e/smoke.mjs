@@ -34,12 +34,8 @@ const importFile = async (type, name) => { await tab('Import'); await page.locat
 const committed = async (n) => page.getByText(`${n} transaction${n === 1 ? '' : 's'} committed.`).waitFor();
 
 try {
-  await step('create vault', async () => {
+  await step('opens straight away on first use, with no passphrase', async () => {
     await page.goto(origin + BASE);
-    await page.getByLabel('Passphrase', { exact: false }).first().fill(PASS);
-    await page.getByLabel('Repeat passphrase').fill(PASS);
-    await page.getByRole('checkbox').check();
-    await page.getByRole('button', { name: 'Create vault' }).click();
     await page.getByText('No data yet').waitFor();
     await page.evaluate(() => navigator.serviceWorker.ready);
   });
@@ -50,8 +46,56 @@ try {
     server.closeAllConnections();
     await new Promise((r) => { server.close(r); });
     await page.reload();
-    await unlock();
     await page.getByText('No data yet').waitFor();
+  });
+
+  await step('cash: added in one step, category learned, survives a reload', async () => {
+    const add = async (amount, what, category) => {
+      await page.getByRole('button', { name: 'Cash', exact: true }).click();
+      const d = page.getByRole('dialog');
+      await d.getByLabel('Amount', { exact: false }).fill(amount);
+      await d.getByLabel('What for').fill(what);
+      if (category) await d.locator('[name=category]').selectOption(category);
+      const shown = await d.locator('[name=category]').inputValue();
+      await d.getByRole('button', { name: 'Save', exact: true }).click();
+      await d.waitFor({ state: 'detached' });
+      return shown;
+    };
+    await tab('Ledger');
+    assert.equal(await add('12.50', 'Nasi kandar mamak'), 'Dining & Food');
+    await add('25', 'Barber', 'Healthcare');
+    assert.equal(await add('30', 'barber'), 'Healthcare', 'remembered from last time');
+    await page.reload();
+    await tab('Ledger');
+    assert.match(await page.locator('.account', { hasText: 'Cash' }).innerText(), /67\.50/);
+    for (let i = 0; i < 3; i++) {
+      await page.getByRole('button', { name: /^Delete / }).first().click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
+    }
+  });
+
+  await step('a plain backup restores; a passphrase can be added', async () => {
+    await tab('Vault & Rules');
+    await page.getByRole('button', { name: 'Export backup' }).click();
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('dialog').getByRole('button', { name: 'Export' }).click()]);
+    const text = readFileSync(await dl.path(), 'utf8');
+    assert.equal(JSON.parse(text).format, 'safevault-plain');
+    await page.getByRole('button', { name: 'Restore backup' }).click();
+    await page.getByLabel('Backup file').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+    await page.getByRole('button', { name: 'Check backup' }).click();
+    await page.getByRole('button', { name: 'Replace' }).click();
+    await page.getByText('Backup restored.').waitFor();
+    await page.getByRole('button', { name: 'Add passphrase' }).click();
+    await page.getByRole('dialog').locator('[name=a]').fill(PASS);
+    await page.getByRole('dialog').locator('[name=b]').fill(PASS);
+    await page.getByRole('dialog').getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByText('Passphrase added').waitFor();
+    await page.reload();
+    await unlock();
+    await page.locator('nav').waitFor();
+    // The device key must be gone, or the passphrase would protect nothing.
+    assert.deepEqual(await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('f1nanc3'); r.onsuccess = () => { const g = r.result.transaction('vault').objectStore('vault').getAllKeys(); g.onsuccess = () => { r.result.close(); res(g.result); }; }; })), ['main']);
   });
 
   await step('bank CSV: mapping, balance check, commit', async () => {
@@ -155,19 +199,29 @@ try {
   await step('export, wipe, restore', async () => {
     await tab('Vault & Rules');
     await shot('5-settings');
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export encrypted backup' }).click()]);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export backup' }).click()]);
     backup = await dl.path();
     assert.doesNotMatch(readFileSync(backup, 'utf8'), /NETFLIX/);
     await page.getByRole('button', { name: 'Wipe device data' }).click();
     await page.getByLabel('Type WIPE').fill('WIPE');
     await page.getByRole('button', { name: 'Wipe', exact: true }).click();
-    await page.getByRole('button', { name: 'Create vault' }).waitFor();
-    await page.getByRole('button', { name: 'Restore from backup' }).click();
-    await page.getByLabel('Vault file').setInputFiles({ name: 'v.json', mimeType: 'application/json', buffer: readFileSync(backup) });
+    await page.getByText('No data yet').waitFor();
+    await tab('Vault & Rules');
+    await page.getByRole('button', { name: 'Restore backup' }).click();
+    await page.getByLabel('Backup file').setInputFiles({ name: 'v.json', mimeType: 'application/json', buffer: readFileSync(backup) });
     await page.getByLabel('Passphrase of that backup').fill(PASS);
     await page.getByRole('button', { name: 'Check backup' }).click();
     await page.getByRole('button', { name: 'Replace' }).click();
+    await page.getByText('Backup restored.').waitFor();
+    await tab('Dashboard');
     await page.getByText('Where to cut').waitFor();
+    // The device had no passphrase after the wipe, and restoring does not add one.
+    await page.getByRole('button', { name: 'No passphrase' }).click();
+    await page.getByRole('button', { name: 'Add passphrase' }).click();
+    await page.getByRole('dialog').locator('[name=a]').fill(PASS);
+    await page.getByRole('dialog').locator('[name=b]').fill(PASS);
+    await page.getByRole('dialog').getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByText('Passphrase added').waitFor();
   });
 
   await step('second tab cannot overwrite newer data', async () => {
@@ -425,6 +479,22 @@ try {
     assert.ok(await page.locator('nav').isVisible());
     await page.clock.fastForward('00:40');
     await page.getByRole('button', { name: 'Unlock' }).waitFor();
+  });
+
+  await step('a vault from before asks once, then opens without a passphrase', async () => {
+    await page.evaluate(async (pass) => {
+      const c = await import('./js/core/crypto.js');
+      const env = await c.seal({ v: 4, transactions: [{ id: 'old', date: '2026-12-01', description: 'OLD VAULT ROW', cents: -500, account: 'cash', category: 'Groceries', catSource: 'manual' }], rules: [], settings: {} }, await c.createSession(pass), 9);
+      await new Promise((res) => { const r = indexedDB.open('f1nanc3'); r.onsuccess = () => { const t = r.result.transaction('vault', 'readwrite'); t.objectStore('vault').put(env, 'main'); t.oncomplete = () => { r.result.close(); res(); }; }; });
+    }, PASS);
+    await page.reload();
+    await unlock();
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove passphrase' }).click();
+    await page.getByText('Passphrase removed.').waitFor();
+    await page.reload();
+    await tab('Ledger');
+    await page.getByText('OLD VAULT ROW').waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0);
   });
 
   assert.deepEqual(foreign, [], 'no off-origin requests');

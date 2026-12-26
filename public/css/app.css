@@ -217,3 +217,9 @@ dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--s
 
 /* updates */
 #update p { margin: .3rem 0 .7rem; color: var(--ink2); font-size: .88rem; } .version { color: var(--ink2); font-size: .74rem; } .lock .version { display: block; margin-top: 1.2rem; text-align: center; } .notes { margin: .3rem 0 0; padding-left: 1.1rem; }
+
+/* recurring dots, cash */
+.rec-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c3); border: 2px solid var(--c3); margin-right: .5rem; vertical-align: 1px; } .rec-dot.once { background: none; } .dot-legend { display: flex; align-items: center; flex-wrap: wrap; font-size: .82rem; color: var(--ink2); margin: .2rem 0; } .dot-legend .rec-dot { margin: 0 .4rem 0 0; } .dot-legend > span { margin-right: 1rem; white-space: nowrap; }
+.fab { position: fixed; z-index: 9; right: 1rem; bottom: calc(var(--dock) + 14px); display: flex; align-items: center; gap: .35rem; border-radius: 99px; padding: .6rem 1.1rem .6rem .8rem; background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: 0 4px 16px var(--shade); } .fab .icon-svg { width: 22px; height: 22px; stroke-width: 2.2; } .big { font-size: 1.5rem; font-weight: 600; }
+@media (min-width: 1024px) { .fab { right: 28px; bottom: 24px; } }
+@media (max-width: 1023px) { main.view-ledger, main.view-dashboard { padding-bottom: calc(var(--nav) + 84px); } }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSession, seal, open, validateEnvelope, ITERATIONS } from '../public/js/core/crypto.js';
+import { createDeviceSession, openWithDeviceKey, createSession, seal, open, validateEnvelope, ITERATIONS } from '../public/js/core/crypto.js';
 
 const PASS = 'correct horse battery';
 const data = { note: 'RM 1,234.56 — ünïcode 💳', list: Array.from({ length: 5000 }, (_, i) => ({ i })) };
@@ -40,4 +40,17 @@ test('short passphrases and malformed or hostile files are refused', async () =>
     { ...env, kdf: { ...env.kdf, iterations: 1e10 } }]) {
     assert.throws(() => validateEnvelope(bad), code('format'));
   }
+});
+
+test('device key: opens without a passphrase, is never extractable, and is not a backup format', async () => {
+  const s = await createDeviceSession();
+  assert.equal(s.key.extractable, false);
+  const env = await seal(data, s, 1);
+  assert.deepEqual((await openWithDeviceKey(env, s.key)).data, data);
+  await assert.rejects(openWithDeviceKey(env, undefined), code('format'));
+  await assert.rejects(openWithDeviceKey({ ...env, rev: 2 }, s.key), code('auth'));
+  await assert.rejects(openWithDeviceKey(env, (await createDeviceSession()).key), code('auth'));
+  assert.throws(() => validateEnvelope(env), code('format'));
+  const locked = await seal(data, await createSession(PASS, 100_000), 1);
+  await assert.rejects(openWithDeviceKey(locked, s.key), code('format'));
 });

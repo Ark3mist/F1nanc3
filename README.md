@@ -62,6 +62,8 @@ tests/             unit tests and e2e/smoke.mjs
 - **Recurring** means regular monthly, quarterly or annual spacing with amounts within 25% of the median. Groceries, dining, 7-Eleven, fuel, shopping and healthcare must repeat to the cent.
 - **Spike alerts** need data in each of the three previous months.
 - **Custom categories**: type `SETEL = Petrol` under Vault & Rules. The category is created if needed and the merchant is remembered for past and future rows.
+- **Cash**: the Cash button (or `Alt+C`) records a payment in one step and remembers the category for the same description. If the bank statement shows withdrawals, the dashboard reports how much of that cash is not recorded.
+- **Ledger colours** follow the dashboard category colours. A filled dot means a payment repeats on a regular cycle; a ring means a recurring bill seen once so far.
 - **Bulk edit**: in the Ledger, filter or search, tap Select rows, then change many categories at once. The merchant can be remembered, and the change can be undone until you do something else.
 - **Savings** (in the Plan tab, beside Commitments) separates what was left over (income minus spending) from what was seen moving to a savings account. Pot balances are entered by hand.
 - **Financial review** (`js/core/review.js`) runs fixed tests on one month and gives a verdict, an opinion and ranked advice. A "qualified" opinion lists what the ledger cannot show. The targets are common rules of thumb, not professional advice. If a payslip prints year-to-date EPF, the review can tell whether that month's pay was high or low.
@@ -79,13 +81,15 @@ tests/             unit tests and e2e/smoke.mjs
 |---|---|---|
 | under 768px | Notched bottom bar | Ledger rows open an edit sheet when tapped |
 | 768 to 1023px | Floating dock | Two-column summary |
-| 1024px and up | Fixed left sidebar | `Alt+L` locks, `Alt+1` to `Alt+5` switch view |
+| 1024px and up | Fixed left sidebar | `Alt+L` locks when a passphrase is set, `Alt+C` adds cash, `Alt+1` to `Alt+5` switch view |
 
 ## Security
 
+The passphrase is optional and off by default. Locking and auto-lock exist only when it is on. Without it, rely on the screen lock and disk encryption of the device, and note that backup files are readable unless you protect them during export.
+
 | Layer | What it does |
 |---|---|
-| Encryption | AES-256-GCM. The key comes from PBKDF2-SHA-256 with 600,000 iterations and a random 16-byte salt. Every save uses a new random IV. The header is authenticated too. |
+| Encryption | Always AES-256-GCM. **By default there is no passphrase**: a random key that cannot be exported sits beside the data and opens it automatically. This detects damage but does not stop anyone who can use the device. With a passphrase, the key comes from PBKDF2-SHA-256 with 600,000 iterations and a random 16-byte salt. Every save uses a new random IV. The header is authenticated too. |
 | Key handling | The key is non-extractable and held only in memory. Lock reloads the page, which discards the key and all decrypted data. Auto-lock uses wall-clock time, so it also triggers after a phone wakes. |
 | Page policy | The CSP sets `connect-src 'none'`, plus `form-action 'none'` and `base-uri 'none'`, which `default-src` does not cover. |
 | Service worker | Refuses every off-origin or unknown request. Verifies each file against its SHA-256. New versions wait for your approval, or until all tabs are closed. Vault & Rules shows the version, its notes and an update check. |

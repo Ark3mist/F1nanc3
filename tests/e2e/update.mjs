@@ -20,20 +20,13 @@ const server = await serve(0, dir);
 const browser = await playwright.chromium.launch();
 const page = await browser.newPage();
 page.setDefaultTimeout(10000);
-const pass = 'correct horse battery staple';
 const open = async () => { await page.locator('nav').getByRole('button', { name: 'Vault & Rules' }).click(); };
 try {
   await page.goto(`http://localhost:${server.address().port}${BASE}`);
-  await page.locator('[name=pass]').fill(pass);
-  await page.locator('[name=again]').fill(pass);
-  await page.getByRole('checkbox').check();
-  await page.getByRole('button', { name: 'Create vault' }).click();
   await page.locator('nav').waitFor();
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   // The first load has no controller, so start again as a returning visitor.
   await page.reload();
-  await page.getByLabel('Passphrase').fill(pass);
-  await page.getByRole('button', { name: 'Unlock' }).click();
   await open();
   await page.getByText(`You have version ${v1}.`).waitFor();
   await page.getByRole('button', { name: 'Check for updates' }).click();
@@ -47,10 +40,8 @@ try {
   await page.getByText(`Version ${v2} is ready. You have ${v1}.`).waitFor();
   await page.locator('#update').getByText('Second test release').waitFor();
   await page.locator('#update').getByRole('button', { name: 'Later' }).click();
-  await page.locator('main').getByRole('button', { name: 'Update and lock' }).click();
-  await page.locator('.lock').getByText(`Version ${v2}`).waitFor();
-  await page.getByLabel('Passphrase').fill(pass);
-  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.locator('main').getByRole('button', { name: 'Update now' }).click();
+  await page.locator('.side-foot').getByText(v2).waitFor();
   await open();
   await page.getByText(`You have version ${v2}.`).waitFor();
   console.log('ok - names the new version first, installs on request, keeps the vault');
@@ -61,7 +52,7 @@ try {
   await page.getByRole('button', { name: 'Check for updates' }).click();
   await page.getByText('could not be downloaded and verified').waitFor();
   await page.reload();
-  await page.locator('.lock').getByText(`Version ${v2}`).waitFor();
+  await page.locator('.side-foot').getByText(v2).waitFor();
   console.log('ok - refuses a file that does not match its hash and stays on the old version');
 } catch (e) { console.error('FAILED', e); process.exitCode = 1; } finally {
   await browser.close();

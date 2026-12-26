@@ -1,10 +1,12 @@
 // Encrypted persistence. Plaintext exists only in this module's `data`.
-import { blank, normalise } from './core/vault-data.js';
-import { createSession, seal, open, validateEnvelope, VaultError } from './core/crypto.js';
+import { blank, looksLikeVault, normalise } from './core/vault-data.js';
+import { createDeviceSession, createSession, isDeviceKdf, open, openWithDeviceKey, seal, validateEnvelope, VaultError } from './core/crypto.js';
 
 const DB = 'f1nanc3';
 const STORE = 'vault';
 const KEY = 'main';
+const DEVICE = 'device'; // the key itself, only while there is no passphrase
+const PLAIN = 'safevault-plain';
 
 let data = null;
 let session = null;
@@ -26,11 +28,11 @@ function openDb() {
   });
 }
 
-async function readEnvelope() {
+async function readEnvelope(what = KEY) {
   const db = await openDb();
   try {
     return await new Promise((resolve, reject) => {
-      const r = db.transaction(STORE).objectStore(STORE).get(KEY);
+      const r = db.transaction(STORE).objectStore(STORE).get(what);
       r.onsuccess = () => resolve(r.result ?? null);
       r.onerror = () => reject(r.error);
     });
@@ -38,7 +40,7 @@ async function readEnvelope() {
 }
 
 /** Compare-and-swap in one transaction, so a second tab cannot overwrite us. */
-async function writeEnvelope(envelope, expected) {
+async function writeEnvelope(envelope, expected, using = session) {
   const db = await openDb();
   try {
     await new Promise((resolve, reject) => {
@@ -50,7 +52,11 @@ async function writeEnvelope(envelope, expected) {
         if (expected !== undefined && (get.result?.cipher.iv ?? null) !== expected) {
           conflict = true;
           tx.abort();
-        } else store.put(envelope, KEY);
+        } else {
+          store.put(envelope, KEY);
+          // Same transaction, so vault and key can never disagree.
+          if (isDeviceKdf(envelope.kdf)) store.put(using.key, DEVICE); else store.delete(DEVICE);
+        }
       };
       tx.oncomplete = () => resolve();
       tx.onabort = tx.onerror = () => reject(conflict
@@ -71,19 +77,31 @@ export const state = () => data;
 export const exists = async () => (await readEnvelope()) !== null;
 export const onError = (fn) => listeners.add(fn);
 
-export async function create(passphrase) {
-  const s = await createSession(passphrase);
-  const env = await seal(blank(), s, 1);
-  await writeEnvelope(env, null);
-  adopt({ data: blank(), session: s }, env);
-  navigator.storage?.persist?.().catch(() => {});
+export const hasPassphrase = () => !!session && !isDeviceKdf(session.kdf);
+const persist = () => navigator.storage?.persist?.().catch(() => {});
+
+/** Opens the app when no passphrase is set. False when one is needed. */
+export async function openDirectly() {
+  let env = await readEnvelope();
+  if (!env) {
+    const s = await createDeviceSession();
+    env = await seal(blank(), s, 1);
+    try { await writeEnvelope(env, null, s); } catch (e) {
+      if (e.code !== 'conflict') throw e;
+      env = await readEnvelope(); // another tab was first
+    }
+  }
+  if (!isDeviceKdf(env.kdf)) return false;
+  adopt(await openWithDeviceKey(env, await readEnvelope(DEVICE)), env);
+  persist();
+  return true;
 }
 
 export async function unlock(passphrase) {
   const env = await readEnvelope();
   if (!env) throw new VaultError('missing', 'No vault on this device.');
   adopt(await open(env, passphrase), env);
-  navigator.storage?.persist?.().catch(() => {});
+  persist();
 }
 
 function save() {
@@ -111,34 +129,69 @@ export async function update(fn) {
 
 export const flush = () => queue;
 
-export async function changePassphrase(current, next) {
-  await queue;
-  await open(await readEnvelope(), current); // proves the person knows the old one
+async function useSession(next) {
   const old = session;
-  session = await createSession(next);
+  session = next;
   await save();
   if (failure) { session = old; throw failure; }
 }
 
-export async function exportVault() {
+/** Pass null as `next` to remove the passphrase, or null as `current` when there is none. */
+export async function setPassphrase(current, next) {
+  await queue;
+  if (hasPassphrase()) await open(await readEnvelope(), current); // proves the person knows it
+  await useSession(next === null ? await createDeviceSession() : await createSession(next));
+}
+
+/** Right after unlocking, the passphrase has just been proved. */
+export async function dropPassphrase() {
+  await queue;
+  await useSession(await createDeviceSession());
+}
+
+/**
+ * With a vault passphrase the file is the vault itself. Without one, the file
+ * is protected by `passphrase` if given, else it is readable by anyone.
+ */
+export async function exportVault(passphrase = '') {
+  const protect = !hasPassphrase() && passphrase ? await createSession(passphrase) : null;
   await update((d) => { d.settings.lastExport = new Date().toISOString(); });
-  return readEnvelope();
+  if (hasPassphrase()) return readEnvelope();
+  if (protect) return seal(data, protect, 1);
+  return { format: PLAIN, version: 1, savedAt: new Date().toISOString(), data };
 }
 
-/** Decrypt a backup without touching the stored vault. */
+/** Reads a backup without touching the stored vault. */
 export async function inspectBackup(text, passphrase) {
+  const bad = () => new VaultError('format', 'This is not a valid SafeVault backup.');
   let env;
-  try { env = JSON.parse(text); } catch { throw new VaultError('format', 'This is not a valid F1nanc3 vault file.'); }
-  validateEnvelope(env);
-  const opened = await open(env, passphrase);
-  return { env, opened, count: opened.data.transactions?.length ?? 0 };
+  try { env = JSON.parse(text); } catch { throw bad(); }
+  let opened;
+  if (env?.format === PLAIN) {
+    if (env.version !== 1) throw bad();
+    opened = { data: env.data };
+  } else {
+    validateEnvelope(env);
+    if (!passphrase) throw new VaultError('auth', 'This backup is protected. Enter its passphrase.');
+    opened = await open(env, passphrase);
+  }
+  if (!looksLikeVault(opened.data)) throw bad();
+  return { env, opened, count: opened.data.transactions.length };
 }
 
-/** Only called with a backup that has already been decrypted successfully. */
+/**
+ * Replaces the vault with an inspected backup. The device keeps its own
+ * setting: with a passphrase it stays, without one none appears. From the
+ * lock screen there is no session, so the backup's passphrase is used.
+ */
 export async function restore({ env, opened }) {
   await queue;
-  await writeEnvelope(env);
-  adopt(opened, env);
+  const next = session ?? opened.session ?? await createDeviceSession();
+  const content = normalise(opened.data);
+  if (isDeviceKdf(next.kdf)) delete content.settings.askPassphrase;
+  const sealed = await seal(content, next, (env.rev ?? 0) + 1);
+  await writeEnvelope(sealed, undefined, next);
+  adopt({ data: content, session: next }, sealed);
   channel?.postMessage('lock');
 }
 

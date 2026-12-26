@@ -28,6 +28,9 @@ const settled = (worker) => new Promise((resolve) => {
   done();
 });
 
+/** Without a passphrase there is nothing to lock. */
+export const updateLabel = () => (store.hasPassphrase() ? 'Update and lock' : 'Update now');
+
 async function ready() {
   if (!reg.waiting || !reg.active) return false;
   set({ status: 'ready', info: await describe(reg.waiting) });
@@ -57,7 +60,7 @@ function banner() {
   const { version, notes } = state.info;
   const el = h('div', { id: 'update', role: 'status' }, h('strong', null, version ? `Version ${version} is ready` : 'A new version is ready'),
     notes.length > 0 && h('p', null, notes.join('. '), '.'),
-    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => { el.remove(); apply(); } }, 'Update and lock'), h('button', { onclick: () => el.remove() }, 'Later')));
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => { el.remove(); apply(); } }, updateLabel()), h('button', { onclick: () => el.remove() }, 'Later')));
   document.body.append(el);
 }
 

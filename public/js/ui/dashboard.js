@@ -10,6 +10,8 @@ import { review } from '../core/review.js';
 import { budgetMonth, withBudgetMonth } from '../core/budget.js';
 import { NON_SPEND, TRANSFERS, UNCATEGORIZED } from '../core/rules.js';
 
+import * as store from '../store.js';
+
 let month = null;
 const pct = (x) => (x == null ? 'n/a' : `${(x * 100).toFixed(1)}%`);
 const signedPct = (x) => `${x < 0 ? '\u2212' : '+'}${(Math.abs(x) * 100).toFixed(1)}%`;
@@ -118,6 +120,9 @@ export function render({ data, go, stale, wide }) {
   const groceries = s.byCategory.Groceries;
   if (a.spikes.ready && groceries > 0 && !a.spikes.items.some((x) => x.category === 'Groceries')) say(OK, 'Grocery spend is within its normal range', 'No more than 20% above the 3-month average.');
   if (s.byCategory[UNCATEGORIZED] > 0) say(INFO, 'Uncategorised spending', `${$(s.byCategory[UNCATEGORIZED])} is counted as spending but has no category.`, link('Review', () => open(UNCATEGORIZED)));
+  const drawn = ledger.filter((t) => budgetMonth(t) === month && t.account === 'bank' && t.cents < 0 && t.category === TRANSFERS && /\b(ATM|CASH WITHDRAWAL|PENGELUARAN)\b/i.test(t.description)).reduce((x, t) => x - t.cents, 0);
+  const cashSpent = inMonth.filter((t) => t.account === 'cash' && t.cents < 0).reduce((x, t) => x - t.cents, 0);
+  if (drawn > cashSpent) say(INFO, 'Cash not accounted for', `${$(drawn)} was withdrawn and ${$(cashSpent)} is recorded as spent. ${$(drawn - cashSpent)} is unrecorded. Use the Cash button to add it.`);
   if (s.transfersOut) say(INFO, 'Transfers and cash not counted as spending', `${$(s.transfersOut)} left the bank as transfers or ATM cash. If any of it was rent, family support or cash spending, recategorise it or savings are overstated.`, link('Review', () => open(TRANSFERS)));
   if (!a.spikes.ready) say(INFO, 'Spike alerts are not active yet', 'They need data in each of the three previous months.');
   if (stale) say(WARN, 'No backup in the last 30 days', 'If this browser clears its storage, the ledger is lost.', link('Back up now', () => go('settings')));
@@ -159,7 +164,7 @@ export function render({ data, go, stale, wide }) {
   const parts = [latest.bank && `Bank (${items(latest.bank.length)})`, latest.card && `CC Statement (${items(latest.card.length)})`,
     latest.payslip && `${monthLabel(monthOf(latest.payslip.at(-1).date)).split(' ')[0]} Payslip`, latest.cash && `Cash (${items(latest.cash.length)})`].filter(Boolean);
   const status = h('section', { class: 'card status area-status' }, icon('doc'), h('div', null, h('h2', null, 'Document Ingestion Status'),
-    h('p', null, `Last ingested: ${parts.join(' • ') || 'none'} • Encrypted locally on IndexedDB`)));
+    h('p', null, `Last ingested: ${parts.join(' • ') || 'none'} • ${store.hasPassphrase() ? 'Encrypted locally on IndexedDB' : 'Stored only on this device'}`)));
 
   return [h('h1', { class: 'desktop-title' }, 'Dashboard'),
     // Two independent columns when wide, so card heights never leave gaps.
